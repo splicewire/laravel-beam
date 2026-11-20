@@ -4688,7 +4688,7 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/schemastud/laravel-frame.git",
-                "reference": "65841a07105444236fea22162ffbeb794fbe8749"
+                "reference": "353be7e46f740c24b2b05c6c730a43b98e882c64"
             },
             "require": {
                 "illuminate/contracts": "^11.0|^12.0|^13.0",
