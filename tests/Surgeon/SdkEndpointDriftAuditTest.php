@@ -54,7 +54,7 @@ class SdkEndpointDriftAuditTest extends TestCase
                 if ($exists) {
                     mkdir($directory);
                 }
-                $audit = new SdkEndpointDriftAudit($directory);
+                $audit = new SdkEndpointDriftAudit($directory, sourceHost: true);
                 $suggestions = $audit->suggestOperations();
                 $this->assertCount(1, $suggestions);
                 $this->assertNull($suggestions[0]->suggestion);

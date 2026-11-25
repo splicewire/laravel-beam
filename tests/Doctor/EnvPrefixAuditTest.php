@@ -106,7 +106,7 @@ class EnvPrefixAuditTest extends TestCase
 
         $messages = $this->messages($this->audit($packages));
 
-        $this->assertStringContainsString('[fail] acme/gizmos: 1 env name(s)', $messages);
+        $this->assertStringContainsString('[warn] acme/gizmos: no env-prefix-baseline.txt is captured, so its 1 env name(s)', $messages);
         $this->assertStringContainsString('[warn] acme/gizmos: 1 env name(s) sit in another installed package\'s prefix', $messages);
         $this->assertStringContainsString('WIDGETS_SHARED (config/gizmos.php:7; acme/widgets owns WIDGETS_)', $messages);
         $this->assertStringContainsString('[warn] WIDGETS_SHARED is read by 2 packages with different defaults', $messages);
