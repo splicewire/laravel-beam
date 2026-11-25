@@ -25,7 +25,8 @@ class SdkEndpointDriftAuditTest extends TestCase
 {
     private function audit(): SdkEndpointDriftAudit
     {
-        return new SdkEndpointDriftAudit('/nonexistent', ['beam-market']); // requestsDir unused by suggestFor()
+        // requestsDir unused by suggestFor(). The source host is the answer key these drift cases measure against.
+        return new SdkEndpointDriftAudit('/nonexistent', ['beam-market'], sourceHost: true);
     }
 
     public function test_empty_sdk_literals_are_inconclusive(): void
@@ -323,6 +324,66 @@ class SdkEndpointDriftAuditTest extends TestCase
         $this->assertSame('fail', $findings[1]->finding->status->value);
         $this->assertTrue($findings[1]->finding->conclusive);
         $this->assertStringContainsString('/api/device/token ', $findings[1]->finding->detail);
+    }
+
+    /**
+     * Measured 2026-11-25 (launch 225, class A): the fresh tower starter read 13 ERRORs. Every one of them
+     * sits in a family tower serves a slice of, and the context-scopes pair is the marquee shape exactly.
+     * A host that has not declared itself the SDK's source is not measured, and the prose names the flag.
+     */
+    public function test_a_partial_server_that_is_not_the_sdk_source_host_is_inconclusive_naming_the_flag(): void
+    {
+        $literals = [
+            ['file' => '/pkg/ListContextScopes.php', 'literal' => '/api/v1/context-scopes'],
+            ['file' => '/pkg/GetContextScope.php', 'literal' => '/api/v1/context-scopes/{$this->id}'],
+            ['file' => '/pkg/ListFragments.php', 'literal' => '/api/v1/fragments'],
+            ['file' => '/pkg/SearchFragments.php', 'literal' => '/api/v1/fragments/search'],
+            ['file' => '/pkg/ExportComposition.php', 'literal' => '/api/v1/splice/compositions/{$this->id}/export'],
+            ['file' => '/pkg/RequestDeviceCode.php', 'literal' => '/api/device/code'],
+        ];
+        $routes = [
+            'api/v1/splice/compositions/context-scopes',
+            'api/v1/splice/compositions/context-scopes/{scope}/silos',
+            'api/v1/splice/compositions/{composition}/render',
+            'api/v1/fragments/search',
+            'api/v1/fragments/attach',
+            'api/device/code',
+        ];
+
+        $findings = (new SdkEndpointDriftAudit('/nonexistent', ['beam-market']))->suggestFor($literals, $routes);
+
+        $this->assertCount(1, $findings);
+        $this->assertSame('pass', $findings[0]->finding->status->value);
+        $this->assertFalse($findings[0]->finding->conclusive);
+        $this->assertNull($findings[0]->suggestion);
+        $this->assertStringContainsString('beam.client.surgeon.sdk_source_host', $findings[0]->finding->detail);
+        $this->assertStringContainsString('6 endpoint literal(s)', $findings[0]->finding->detail);
+
+        // The same table at the declared source host: the marquee-shaped rename still fails, with its fix.
+        $source = (new SdkEndpointDriftAudit('/nonexistent', ['beam-market'], sourceHost: true))->suggestFor($literals, $routes);
+        $failed = array_values(array_filter($source, fn ($f) => $f->finding->status->value === 'fail'));
+        $this->assertNotEmpty($failed);
+        $this->assertTrue($failed[0]->isFixable());
+        $this->assertSame('/api/v1/splice/compositions/context-scopes', $failed[0]->suggestion->payload['new']);
+    }
+
+    /** Package-mount literals are measured without the flag: the installing host serves that API itself. */
+    public function test_package_mount_literals_are_measured_beside_the_unmeasured_connector_literals(): void
+    {
+        $literals = [
+            ['file' => '/pkg/Heartbeat.php', 'literal' => '/api/beam-market/reporting/heartbeat'],
+            ['file' => '/pkg/Usage.php', 'literal' => '/api/beam-market/reporting/usage'],
+            ['file' => '/pkg/ListThreads.php', 'literal' => '/api/v1/threads'],
+        ];
+        $routes = ['api/beam-market/reporting/heartbeat', 'api/beam-market/reporting/usages'];
+
+        $findings = (new SdkEndpointDriftAudit('/nonexistent', ['beam-market']))->suggestFor($literals, $routes);
+
+        $this->assertCount(2, $findings);
+        $this->assertFalse($findings[0]->finding->conclusive);
+        $this->assertStringContainsString('1 endpoint literal(s) outside a package mount', $findings[0]->finding->detail);
+        $this->assertSame('fail', $findings[1]->finding->status->value);
+        $this->assertStringContainsString('/api/beam-market/reporting/usage ', $findings[1]->finding->detail);
     }
 
     public function test_it_extracts_concatenation_style_endpoint_literals_from_source(): void

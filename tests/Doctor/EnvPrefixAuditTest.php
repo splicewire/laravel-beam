@@ -84,12 +84,14 @@ class EnvPrefixAuditTest extends TestCase
         $this->assertStringNotContainsString('LEGACY_WIDGET_MODE', $failed[0]->detail);
     }
 
-    public function test_without_a_baseline_each_non_conforming_name_fails_and_the_command_is_named(): void
+    public function test_without_a_baseline_the_non_conforming_names_warn_and_name_the_missing_baseline(): void
     {
         $findings = $this->audit($this->fixtures->copy('acme-widgets'));
 
         $this->assertCount(1, $findings, $this->messages($findings));
-        $this->assertSame(DoctorStatus::Fail, $findings[0]->status);
+        // A warning, not a failure (launch 225, B1): with no baseline, a grandfathered name and a new one look alike.
+        $this->assertSame(DoctorStatus::Warn, $findings[0]->status);
+        $this->assertStringContainsString('acme/widgets: no env-prefix-baseline.txt is captured', $findings[0]->detail);
         $this->assertStringContainsString('LEGACY_WIDGET_MODE (config/widgets.php:8)', $findings[0]->detail);
         $this->assertStringContainsString('splicewire:beam:env-prefix-baseline --package=acme/widgets --write', $findings[0]->detail);
         // Its own prefix, a nested file's own prefix and a declared third-party name all conform.

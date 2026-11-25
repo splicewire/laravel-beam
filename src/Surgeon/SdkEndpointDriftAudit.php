@@ -32,10 +32,14 @@ class SdkEndpointDriftAudit implements DoctorAudit, SuggestsOperations
 {
     public const CHECK = 'sdk.endpoint-drift';
 
-    /** @param list<string> $packageMounts API package namespaces that group semantic families. */
+    /**
+     * @param  list<string>  $packageMounts  API package namespaces that group semantic families.
+     * @param  bool  $sourceHost  this host is the server the SDK was generated from ({@see suggestFor()}).
+     */
     public function __construct(
         protected string $requestsDir,
         protected array $packageMounts = [],
+        protected bool $sourceHost = false,
     ) {}
 
     /**
@@ -63,7 +67,11 @@ class SdkEndpointDriftAudit implements DoctorAudit, SuggestsOperations
     {
         $requestsDir ??= base_path('vendor/'.config('beam.client.surgeon.sdk_package', 'splicewire/laravel-connector').'/src/Requests');
 
-        return new self($requestsDir, config('beam.client.surgeon.sdk_package_mounts', []));
+        return new self(
+            $requestsDir,
+            config('beam.client.surgeon.sdk_package_mounts', []),
+            (bool) config('beam.client.surgeon.sdk_source_host', false),
+        );
     }
 
     /**
@@ -82,6 +90,18 @@ class SdkEndpointDriftAudit implements DoctorAudit, SuggestsOperations
      * app's real route paths, produce one {@see FixableFinding} per drifted literal. Directly unit
      * testable on the ADR-0124 case.
      *
+     * ⚠️ **Measured 2026-11-25 (launch 225, class A): the served-prefix gate cannot tell a PARTIAL server
+     * from a drifted one.** The tower starter serves a slice of the flagship's API through splicewire/tower:
+     * `api/v1/fragments/{attach,search,ingest,discovery}` but not fragments CRUD; some `compositions/{id}`
+     * actions but not `augmentation` or `export`; and `context-scopes` under `api/v1/splice/compositions`
+     * where the flagship serves `api/v1/context-scopes`. That gave 13 ERRORs, and the last one is the ADR-0124
+     * marquee shape exactly. The connector is generated from the FLAGSHIP's spec, so only the flagship's
+     * route table is the right answer key. That is a fact about the host, so the host declares it:
+     * `beam.client.surgeon.sdk_source_host` (default false). Without the declaration, the connector's
+     * literals read inconclusive in prose that names the flag. Literals under a configured package mount
+     * (`sdk_package_mounts`) are still measured, because the host that installs such a package serves its
+     * API itself.
+     *
      * @param  list<array{file: string, literal: string}>  $sdkLiterals
      * @param  list<string>  $routePaths  the app's real route uris (e.g. `api/v1/splice/compositions/{id}/render`)
      * @return list<FixableFinding>
@@ -95,6 +115,48 @@ class SdkEndpointDriftAudit implements DoctorAudit, SuggestsOperations
             )];
         }
 
+        if ($this->sourceHost) {
+            return $this->measure($sdkLiterals, $routePaths);
+        }
+
+        $mounted = array_values(array_filter($sdkLiterals, fn (array $row): bool => $this->underPackageMount($row['literal'])));
+        $notSource = new FixableFinding(
+            Finding::inconclusive(self::CHECK, sprintf(
+                'This host does not declare itself the server the SDK was generated from '.
+                '(beam.client.surgeon.sdk_source_host is false), so %d endpoint literal(s) outside a package '.
+                'mount were not compared with its route table. A host that serves part of that API is not its '.
+                'answer key. Not measured here; the source host sets the flag and is measured.',
+                count($sdkLiterals) - count($mounted),
+            )),
+            null,
+        );
+
+        if ($mounted === []) {
+            return [$notSource];
+        }
+
+        $findings = $this->measure($mounted, $routePaths);
+
+        return count($mounted) === count($sdkLiterals) ? $findings : [$notSource, ...$findings];
+    }
+
+    /** A literal under a configured package mount (`api/beam-market/...`), which its installing host serves itself. */
+    protected function underPackageMount(string $literal): bool
+    {
+        $segments = explode('/', $this->normalize($this->routeShape($literal)));
+
+        return in_array($segments[1] ?? '', $this->packageMounts, true);
+    }
+
+    /**
+     * The served-prefix gate and the drift match, over literals this host is the answer key for.
+     *
+     * @param  list<array{file: string, literal: string}>  $sdkLiterals
+     * @param  list<string>  $routePaths
+     * @return list<FixableFinding>
+     */
+    protected function measure(array $sdkLiterals, array $routePaths): array
+    {
         $normalizedRoutes = array_map(fn ($p) => $this->normalize($p), $routePaths);
         $routeSet = array_flip($normalizedRoutes);
 
