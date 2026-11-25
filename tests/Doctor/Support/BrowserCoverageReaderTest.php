@@ -275,6 +275,24 @@ class BrowserCoverageReaderTest extends TestCase
         $this->assertSame(1, $report->items[0]['testcases']);
     }
 
+    public function test_a_lookalike_vendor_prefix_does_not_attribute_a_foreign_testcase(): void
+    {
+        // Codex amend-1 regression: the tier-1 needle vendor/<name>/tests/Browser/ must sit at a path-component
+        // boundary — it must BEGIN the path or be preceded by a '/'. A decoy parent segment (fakevendor/...)
+        // merely CONTAINS the needle as a substring and must NOT be attributed; otherwise a foreign file steals
+        // the suite and an ABSENCE reads as a pass (the one thing this reader exists to prevent). The real
+        // accounts suite ships tests but the run collected none of its OWN testcases -> not-collected, NOT ok.
+        $this->vendorSuite('splicewire/laravel-beam-accounts');
+        $this->phpunit(mount: true);
+        $junit = $this->junit([['fakevendor/splicewire/laravel-beam-accounts/tests/Browser/Thing1Test.php', 'passed']]);
+
+        $report = $this->read($junit);
+
+        $this->assertFalse($report->ok());
+        $this->assertSame(BrowserCoverageReport::NOT_COLLECTED, $report->items[0]['status']);
+        $this->assertSame(0, $report->items[0]['testcases']);
+    }
+
     public function test_an_absolute_vendor_junit_file_path_is_attributed_too(): void
     {
         // Green regression guard: the absolute-attr path that already worked must keep working under NAME-match.
