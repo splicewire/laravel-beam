@@ -136,6 +136,9 @@ return [
         ],
         // Package namespaces whose next segment identifies the endpoint family (versions are automatic).
         'sdk_package_mounts' => ['beam-market'],
+        // True only at the host the SDK is generated from (the flagship): the endpoint-drift audit compares
+        // the SDK's literals with this host's routes only then. Package-mount literals are measured anyway.
+        'sdk_source_host' => (bool) env('BEAM_CLIENT_SDK_SOURCE_HOST', false),
         'sdk_package' => env('BEAM_CLIENT_SDK_PACKAGE', 'splicewire/laravel-connector'),
         'sdk_namespace' => env('BEAM_CLIENT_SDK_NAMESPACE', 'Splicewire\\Client\\Requests'),
 

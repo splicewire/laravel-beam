@@ -13,7 +13,12 @@ use Splicewire\Beam\Doctor\Support\EnvPrefixCensus;
  *
  * - **the rule (fail):** the name starts with its file's prefix (`config/beam/ux.php` → `BEAM_UX_`), is a declared
  *   third-party name ({@see EnvPrefixCensus::THIRD_PARTY}), or is in the package's committed baseline
- *   ({@see EnvPrefixCensus::BASELINE}). A package without a baseline has every non-conforming name reported;
+ *   ({@see EnvPrefixCensus::BASELINE}). The rule fails only against a captured baseline: the baseline is what says
+ *   which names were already there, so it is what makes a new name new;
+ * - **no baseline (warn):** a package that has never captured its baseline gets one warning that names the missing
+ *   file, the capture command and the non-conforming names. Without the file, a grandfathered name and a new one look
+ *   the same. Failing on that missing file failed every host that installs the package, for a step only the
+ *   package's own checkout can take (launch 225, class B1);
  * - **another package's prefix (warn):** the longest prefix an installed package's config file owns that the name
  *   starts with belongs to a different package (`COMMERCE_WEBHOOK_PATH` read by beam lands in the `COMMERCE_` that
  *   `rushing/laravel-commerce` owns). A grandfathered or third-party name is not reported here: grandfathering accepts
@@ -124,14 +129,21 @@ class EnvPrefixAudit implements DoctorAudit
         $counts['grandfathered'] += count(array_intersect_key($listed, $read));
         $findings = [];
 
-        if ($unruled !== []) {
+        if ($unruled !== [] && $baseline === null) {
+            $findings[] = Finding::warn(self::CHECK, sprintf(
+                '%s: no %s is captured, so its %d env name(s) that start with neither their config file\'s prefix nor a declared third-party name cannot be told grandfathered from new: %s. In a host that links it from its own checkout, `php artisan splicewire:beam:env-prefix-baseline --package=%s --write` captures today\'s names; after that a new non-conforming name fails.',
+                $package,
+                EnvPrefixCensus::BASELINE,
+                count($unruled),
+                $this->listed(array_values($unruled)),
+                $package,
+            ));
+        } elseif ($unruled !== []) {
             $findings[] = Finding::fail(self::CHECK, sprintf(
-                '%s: %d env name(s) start with neither their config file\'s prefix nor a declared third-party name, and %s: %s. Name a new key with its file\'s prefix; the baseline only shrinks.',
+                '%s: %d env name(s) start with neither their config file\'s prefix nor a declared third-party name, and are not in its %s: %s. Name a new key with its file\'s prefix; the baseline only shrinks.',
                 $package,
                 count($unruled),
-                $baseline === null
-                    ? 'it has no '.EnvPrefixCensus::BASELINE.' (in a host that links it from its own checkout, `php artisan splicewire:beam:env-prefix-baseline --package='.$package.' --write` captures today\'s names)'
-                    : 'are not in its '.EnvPrefixCensus::BASELINE,
+                EnvPrefixCensus::BASELINE,
                 $this->listed(array_values($unruled)),
             ));
         }
