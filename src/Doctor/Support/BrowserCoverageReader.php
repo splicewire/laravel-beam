@@ -113,12 +113,16 @@ final class BrowserCoverageReader
 
         $normalized = str_replace('\\', '/', $file);
 
-        // Tier 1 — composer NAME. The leading vendor/ and the trailing /tests/Browser/ bound the needle on both
-        // sides, so a package name that prefixes another (laravel-beam vs laravel-beam-commerce) cannot capture
-        // the longer package's testcases.
-        if (str_contains($package['package'], '/')
-            && str_contains($normalized, 'vendor/'.$package['package'].'/tests/Browser/')) {
-            return true;
+        // Tier 1 — composer NAME. The needle vendor/<name>/tests/Browser/ must sit at a path-COMPONENT boundary:
+        // it either BEGINS the normalized path, or is preceded by a '/'. A bare str_contains would also match a
+        // lookalike PARENT segment (…/fakevendor/splicewire/<name>/tests/Browser/…) that merely contains the
+        // needle, letting a foreign file steal the suite. The trailing /tests/Browser/ still keeps a prefix
+        // sibling (…-accounts vs …-accounts-pro) from matching, as the original absolute containment did.
+        if (str_contains($package['package'], '/')) {
+            $needle = 'vendor/'.$package['package'].'/tests/Browser/';
+            if (str_starts_with($normalized, $needle) || str_contains($normalized, '/'.$needle)) {
+                return true;
+            }
         }
 
         // Tier 2 — realpath PREFIX. Resolve the attr (joined to the base path when relative) and require it to
