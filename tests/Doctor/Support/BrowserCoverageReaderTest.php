@@ -43,6 +43,27 @@ class BrowserCoverageReaderTest extends TestCase
         return realpath($dir);
     }
 
+    /**
+     * A PATH-LINKED suite: the real tests/Browser lives OUTSIDE vendor (as a co-dev/space host links it), with
+     * vendor/<pkg> a symlink to it, so the inventory realpath resolves outside vendor. Returns that realpath.
+     */
+    private function pathLinkedSuite(string $package, int $files = 1): string
+    {
+        $real = $this->base.'/php/packages/'.$package;
+        mkdir($real.'/tests/Browser', 0777, true);
+        for ($i = 1; $i <= $files; $i++) {
+            file_put_contents($real.'/tests/Browser/Thing'.$i.'Test.php', "<?php\n");
+        }
+        $vendorPkg = $this->base.'/vendor/'.$package;
+        $vendorParent = dirname($vendorPkg);
+        if (! is_dir($vendorParent)) {
+            mkdir($vendorParent, 0777, true);
+        }
+        symlink($real, $vendorPkg);
+
+        return realpath($vendorPkg.'/tests/Browser');
+    }
+
     private function phpunit(bool $mount): void
     {
         $dir = $mount
@@ -237,6 +258,109 @@ class BrowserCoverageReaderTest extends TestCase
         $this->assertCount(1, $report->items);
         $this->assertSame('splicewire/laravel-beam-accounts', $report->items[0]['package']);
         $this->assertSame(BrowserCoverageReport::NOT_COLLECTED, $report->items[0]['status']);
+    }
+
+    public function test_a_relative_junit_file_path_is_still_attributed_to_its_package(): void
+    {
+        // The measured defect: the ticket-03 family mount uses a RELATIVE glob, so PHPUnit records relative
+        // `file` attrs, which the old str_contains(attr, absolute-realpath) never matched -> false not-collected.
+        $this->vendorSuite('splicewire/laravel-beam-accounts');
+        $this->phpunit(mount: true);
+        $junit = $this->junit([['vendor/splicewire/laravel-beam-accounts/tests/Browser/Thing1Test.php', 'passed']]);
+
+        $report = $this->read($junit);
+
+        $this->assertTrue($report->ok());
+        $this->assertSame(BrowserCoverageReport::PROVED, $report->items[0]['status']);
+        $this->assertSame(1, $report->items[0]['testcases']);
+    }
+
+    public function test_an_absolute_vendor_junit_file_path_is_attributed_too(): void
+    {
+        // Green regression guard: the absolute-attr path that already worked must keep working under NAME-match.
+        $dir = $this->vendorSuite('splicewire/laravel-beam-accounts');
+        $this->phpunit(mount: true);
+        $junit = $this->junit([[$dir.'/Thing1Test.php', 'passed']]); // absolute realpath, inside vendor
+
+        $report = $this->read($junit);
+
+        $this->assertTrue($report->ok());
+        $this->assertSame(BrowserCoverageReport::PROVED, $report->items[0]['status']);
+    }
+
+    public function test_a_path_linked_package_named_under_vendor_is_attributed_by_name(): void
+    {
+        // Inventory realpath OUTSIDE vendor (.../php/packages/...), junit still names it under vendor -> NAME tier.
+        $outside = $this->pathLinkedSuite('splicewire/laravel-beam-commerce');
+        $this->assertStringNotContainsString('/vendor/', $outside);
+        $this->phpunit(mount: true);
+        $junit = $this->junit([['vendor/splicewire/laravel-beam-commerce/tests/Browser/Thing1Test.php', 'passed']]);
+
+        $report = $this->read($junit);
+
+        $this->assertTrue($report->ok());
+        $this->assertSame(BrowserCoverageReport::PROVED, $report->items[0]['status']);
+    }
+
+    public function test_an_absolute_realpath_outside_vendor_is_attributed_via_the_fallback(): void
+    {
+        // PHPUnit recorded the ABSOLUTE realpath of a path-linked package (.../php/packages/...), no vendor
+        // segment for the name needle. The realpath fallback must attribute it against the inventory realpath;
+        // this is the guard that makes the fallback NECESSARY (a name-tier-only impl would read not-collected).
+        $outside = $this->pathLinkedSuite('splicewire/laravel-beam-commerce');
+        $this->phpunit(mount: true);
+        $abs = $outside.'/Thing1Test.php';
+        $this->assertStringNotContainsString('/vendor/', $abs);
+        $junit = $this->junit([[$abs, 'passed']]);
+
+        $report = $this->read($junit);
+
+        $this->assertTrue($report->ok());
+        $this->assertSame(BrowserCoverageReport::PROVED, $report->items[0]['status']);
+    }
+
+    public function test_a_name_prefix_does_not_steal_a_longer_siblings_testcases_tier1(): void
+    {
+        // splicewire/laravel-beam is a PREFIX of splicewire/laravel-beam-commerce and ships its own Browser
+        // suite in the family. Relative attrs -> tier 1 (name). Each package must get ONLY its own testcase.
+        // items are sorted by package name (inventory usort): [0] laravel-beam, [1] laravel-beam-commerce.
+        $this->vendorSuite('splicewire/laravel-beam');
+        $this->vendorSuite('splicewire/laravel-beam-commerce');
+        $this->phpunit(mount: true);
+        $junit = $this->junit([
+            ['vendor/splicewire/laravel-beam/tests/Browser/Thing1Test.php', 'passed'],
+            ['vendor/splicewire/laravel-beam-commerce/tests/Browser/Thing1Test.php', 'passed'],
+        ]);
+
+        $report = $this->read($junit);
+
+        $this->assertTrue($report->ok());
+        $this->assertSame('splicewire/laravel-beam', $report->items[0]['package']);
+        $this->assertSame(1, $report->items[0]['testcases']);
+        $this->assertSame('splicewire/laravel-beam-commerce', $report->items[1]['package']);
+        $this->assertSame(1, $report->items[1]['testcases']);
+    }
+
+    public function test_a_name_prefix_does_not_steal_a_longer_siblings_testcases_tier2(): void
+    {
+        // Same prefix pair, but PATH-LINKED with absolute realpath attrs (no vendor segment) -> tier 2
+        // (realpath prefix). The trailing-separator str_starts_with must keep laravel-beam from swallowing the
+        // laravel-beam-commerce testcase.
+        $beam = $this->pathLinkedSuite('splicewire/laravel-beam');
+        $commerce = $this->pathLinkedSuite('splicewire/laravel-beam-commerce');
+        $this->phpunit(mount: true);
+        $junit = $this->junit([
+            [$beam.'/Thing1Test.php', 'passed'],
+            [$commerce.'/Thing1Test.php', 'passed'],
+        ]);
+
+        $report = $this->read($junit);
+
+        $this->assertTrue($report->ok());
+        $this->assertSame('splicewire/laravel-beam', $report->items[0]['package']);
+        $this->assertSame(1, $report->items[0]['testcases']);
+        $this->assertSame('splicewire/laravel-beam-commerce', $report->items[1]['package']);
+        $this->assertSame(1, $report->items[1]['testcases']);
     }
 
     private function rmrf(string $path): void
