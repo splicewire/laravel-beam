@@ -24,9 +24,12 @@ use Throwable;
  *
  * ## Attribution is by the `file` attribute, not the name (F13)
  *
- * PHPUnit's JUnit writes each testcase's absolute source `file`. The reader matches that path against each
- * package's `vendor/splicewire/<pkg>/tests/Browser` directory, so a test is attributed to the package that
- * actually ships it — not guessed from a class or method name that a host could collide with. It names a
+ * PHPUnit's JUnit writes each testcase's source `file` as the running suite referenced it — ABSOLUTE when the
+ * mount glob is absolute, RELATIVE when it is relative (the ticket-03 family mount uses a relative glob, so the
+ * attrs come back relative). The reader attributes that path to the package whose
+ * `vendor/splicewire/<pkg>/tests/Browser` suite owns it — by the vendor-name segment, with a realpath fallback
+ * for a path-linked package whose realpath resolves outside vendor — so a test is attributed to the package
+ * that actually ships it, not guessed from a class or method name that a host could collide with. It names a
  * PROBABLE cause for a not-collected suite from the static inventory (unmounted vs. mounted-but-not-run),
  * but the verdict stands on the JUnit alone; it never needs to see the filter that caused the absence.
  *
@@ -40,7 +43,7 @@ final class BrowserCoverageReader
 {
     private readonly BrowserSuiteInventory $inventory;
 
-    public function __construct(?BrowserSuiteInventory $inventory = null, ?string $basePath = null)
+    public function __construct(?BrowserSuiteInventory $inventory = null, private readonly ?string $basePath = null)
     {
         $this->inventory = $inventory ?? new BrowserSuiteInventory($basePath);
     }
@@ -78,13 +81,61 @@ final class BrowserCoverageReader
 
             $own = array_values(array_filter(
                 $testcases,
-                static fn (array $tc): bool => $tc['file'] !== '' && str_contains($tc['file'], $package['path']),
+                fn (array $tc): bool => $this->attributes($tc['file'], $package),
             ));
 
             $items[] = $this->classify($package, $own);
         }
 
         return new BrowserCoverageReport($items);
+    }
+
+    /**
+     * Does a JUnit testcase `file` belong to this package's tests/Browser suite?
+     *
+     * Primary attribution is by the composer package NAME: PHPUnit records the `file` RELATIVE when the mount
+     * glob is relative (the ticket-03 family mount), so it cannot be compared to the inventory's absolute
+     * realpath with a bare str_contains, and in a co-dev/space host the package is path-linked so its realpath
+     * resolves OUTSIDE vendor while the junit still names it under vendor. Matching the vendor/<name>/tests/Browser
+     * segment attributes those alike with no base path and no realpath. The fallback covers the remaining shape —
+     * an attr already resolved into the package real home with no vendor segment — by resolving it to a realpath
+     * (joined to the base path when relative) and comparing with the inventory realpath; a realpath that fails is
+     * a clean non-match, so the reader stays a pure, never-throwing read. The trailing tests/Browser segment keeps
+     * a sibling (…-accounts-pro) from matching …-accounts, as the original absolute containment did.
+     *
+     * @param  array{package: string, path: string, testFileCount: int, mounted: bool}  $package
+     */
+    private function attributes(string $file, array $package): bool
+    {
+        if ($file === '') {
+            return false;
+        }
+
+        $normalized = str_replace('\\', '/', $file);
+
+        // Tier 1 — composer NAME. The leading vendor/ and the trailing /tests/Browser/ bound the needle on both
+        // sides, so a package name that prefixes another (laravel-beam vs laravel-beam-commerce) cannot capture
+        // the longer package's testcases.
+        if (str_contains($package['package'], '/')
+            && str_contains($normalized, 'vendor/'.$package['package'].'/tests/Browser/')) {
+            return true;
+        }
+
+        // Tier 2 — realpath PREFIX. Resolve the attr (joined to the base path when relative) and require it to
+        // sit UNDER the inventory realpath, compared as a prefix with a trailing separator so a shorter package
+        // realpath cannot swallow a sibling's testcase. A realpath that fails is a clean non-match.
+        $candidate = str_starts_with($normalized, '/')
+            ? $normalized
+            : rtrim($this->basePath ?? base_path(), '/').'/'.$normalized;
+
+        $real = realpath($candidate);
+        if ($real === false) {
+            return false;
+        }
+
+        $prefix = rtrim(str_replace('\\', '/', $package['path']), '/').'/';
+
+        return str_starts_with(str_replace('\\', '/', $real), $prefix);
     }
 
     /**
