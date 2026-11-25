@@ -456,11 +456,13 @@ return [
     | their workspace's TENANT tier through `beam-config` while a tenant is initialized (a workspace admin's
     | ability, say). Null, the default, lets no tenant user in: the tenant Config area stays closed until the
     | host names who may use it. Outside a tenant `beam-config` keeps asking `entitlement:os.operate`.
+    | Its env name carries this file's prefix (BEAM_CORE_, launch 225 B2); it was BEAM_CONFIG_OVERRIDES_TENANT_ABILITY,
+    | which no baseline holds. A host that publishes its own core.php keeps reading whatever name it wrote there.
     */
     'config_overrides' => [
         'cache_store' => env('BEAM_CONFIG_OVERRIDES_CACHE_STORE'),
         'recheck_seconds' => (int) env('BEAM_CONFIG_OVERRIDES_RECHECK_SECONDS', 30),
-        'tenant_ability' => env('BEAM_CONFIG_OVERRIDES_TENANT_ABILITY'),
+        'tenant_ability' => env('BEAM_CORE_CONFIG_OVERRIDES_TENANT_ABILITY'),
     ],
 
     /*
