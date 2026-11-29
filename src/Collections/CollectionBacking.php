@@ -11,8 +11,12 @@ use Rushing\DataFilters\Operators\Partial;
 use Rushing\DataFilters\Operators\Range;
 use Rushing\DataFilters\Operators\Search;
 use Rushing\DataFilters\Operators\Set;
+use Rushing\Versioning\MigrationStatus;
+use Schemastud\DataSchemas\Contracts\SchemaText;
+use Spatie\QueryBuilder\AllowedFilter;
 use Spatie\QueryBuilder\AllowedSort;
 use Spatie\QueryBuilder\QueryBuilder;
+use Splicewire\Beam\Enums\ParticleHealth;
 use Splicewire\Beam\Localization\CodedValidationException;
 use Splicewire\Beam\Models\BeamParticle;
 use Splicewire\Beam\Particle\Backing\AddressedResourceBacking;
@@ -66,8 +70,13 @@ class CollectionBacking implements AddressedResourceBacking, BacksModel, Declare
         $definition = $this->definition();
         $query = ($this->records ?? app(StandaloneRecordQuery::class))->query()->whereIn('schema_ref', $this->schemas()->recordRefs($definition->stem()));
         $allowedFilters = $allowedSorts = [];
+        if (! ReadContext::projectsPublic($this->request)) {
+            $head = (string) $definition->schema['$id'];
+            $allowedFilters[] = AllowedFilter::callback(self::HEALTH, fn (Builder $query, mixed $value) => $this->whereHealth($query, (array) $value, $head));
+        }
         foreach ($this->queryProperties($definition) as $path => $property) {
             $column = 'payload->'.str_replace('.', '->', $path);
+            self::refuseReservedName($property, $path);
             if (isset($property['x-filter'])) {
                 $filter = $property['x-filter'];
                 $operator = match ($filter['operator'] ?? null) {
@@ -168,8 +177,66 @@ class CollectionBacking implements AddressedResourceBacking, BacksModel, Declare
             if ($sort !== null && ($filter === null || $sort['name'] !== $filter['name'])) {
                 $facets[] = DeclaredFacet::sort($sort['name']);
             }
+            self::refuseReservedName($property, $path);
+        }
+        if (! ReadContext::projectsPublic($this->request)) {
+            $facets[] = $this->healthFacet();
         }
 
         return FilterVocabulary::of(...$facets);
+    }
+
+    /** The envelope facet's `filter[...]` key; no payload property may declare it. */
+    public const HEALTH = 'health';
+
+    /**
+     * Version health over the envelope (frame-foundation 117), never `payload->`. Envelope metadata is not a field a
+     * public read declares, so a guest is neither offered it nor allowed it (ADR-0230 d3).
+     */
+    private function healthFacet(): DeclaredFacet
+    {
+        $text = app(SchemaText::class);
+
+        return DeclaredFacet::set(self::HEALTH, inline: array_map(
+            fn (ParticleHealth $case): array => ['value' => $case->value, 'label' => $text->enumCaseLabel($case, $case->label())],
+            ParticleHealth::cases(),
+        ))->titled((string) $text->enumTitle(ParticleHealth::class, 'Health'));
+    }
+
+    /**
+     * One-of membership, as the `set` facet declares it. `failed` reads `migration_status`; `behind` and `current` compare
+     * the written `$id` (`schema_id`, else `schema_ref`, as {@see CollectionRead} reports it) with the head, because the
+     * stored status is stale until a row is read or drained. A value outside the domain matches nothing.
+     *
+     * @param  Builder<\Illuminate\Database\Eloquent\Model>  $query
+     * @param  array<mixed>  $values
+     */
+    private function whereHealth(Builder $query, array $values, string $head): void
+    {
+        $failed = MigrationStatus::Failed->value;
+        $notFailed = fn (Builder $q) => $q->whereNull('migration_status')->orWhere('migration_status', '!=', $failed);
+        // The written $id compared with the head: schema_id, else schema_ref when schema_id is null.
+        $written = fn (string $operator) => fn (Builder $q) => $q->where('schema_id', $operator, $head)
+            ->orWhere(fn (Builder $unstamped) => $unstamped->whereNull('schema_id')->where('schema_ref', $operator, $head));
+        $query->where(function (Builder $any) use ($values, $failed, $notFailed, $written): void {
+            foreach (array_unique(array_map('strval', $values)) as $value) {
+                match (ParticleHealth::tryFrom($value)) {
+                    ParticleHealth::Failed => $any->orWhere('migration_status', $failed),
+                    ParticleHealth::Behind => $any->orWhere(fn (Builder $q) => $q->where($notFailed)->where($written('<>'))),
+                    ParticleHealth::Current => $any->orWhere(fn (Builder $q) => $q->where($notFailed)->where($written('='))),
+                    null => $any->orWhereRaw('1 = 0'),
+                };
+            }
+        });
+    }
+
+    /** @param  array<string, mixed>  $property */
+    private static function refuseReservedName(array $property, string $path): void
+    {
+        foreach (['x-filter', 'x-sort'] as $keyword) {
+            if (($property[$keyword]['name'] ?? null) === self::HEALTH) {
+                throw new InvalidArgumentException("Collection {$keyword} on {$path} uses the envelope facet name [".self::HEALTH.']');
+            }
+        }
     }
 }

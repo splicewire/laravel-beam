@@ -89,9 +89,9 @@ class CollectionReadTest extends TestCase
         $this->registry->register($schema);
     }
 
-    private function insert(string $id, bool $visible = true, string $status = 'current', string $tier = 'local', ?string $ref = null): void
+    private function insert(string $id, bool $visible = true, string $status = 'current', string $tier = 'local', ?string $ref = null, ?string $schemaId = null): void
     {
-        DB::table(Beam::table('particles'))->insert(['id' => $id, 'schema_ref' => $ref ?? self::STEM.'/1', 'schema_id' => self::STEM.'/1', 'source_tier' => $tier,
+        DB::table(Beam::table('particles'))->insert(['id' => $id, 'schema_ref' => $ref ?? self::STEM.'/1', 'schema_id' => $schemaId ?? self::STEM.'/1', 'source_tier' => $tier,
             'migration_status' => $status, 'payload' => json_encode(['title' => $id, 'secret' => 'private', 'visible' => $visible]), 'created_at' => now(), 'updated_at' => now()]);
     }
 
@@ -399,6 +399,63 @@ class CollectionReadTest extends TestCase
         $this->registry->register($schema);
         $this->getJson('/frame/resources/records/filters/schema'.$query)->assertOk()->assertJsonPath('data.properties.heading.x-filter.operator', 'exact');
         $this->getJson('/frame/resources/records'.$query)->assertOk()->assertJsonPath('data.0.fields.title', 'a');
+    }
+
+    /**
+     * frame-foundation 117's three-row fixture: the head is /2. `current` was written under /2; `behind` was written
+     * under /1 and is still stamped current, because nothing has read or drained it; `failed` failed its migration.
+     */
+    private function healthFixture(): string
+    {
+        $this->register();
+        $this->register(version: 2);
+        $this->insert('current', ref: self::STEM.'/2', schemaId: self::STEM.'/2');
+        $this->insert('behind');
+        $this->insert('failed', status: 'failed');
+        $this->app->instance(CollectionSchemaResolver::class, new CollectionSchemaResolver(new RegistrySchemaTargetResolver($this->registry), $this->registry));
+        $this->actingAs((new User)->forceFill(['id' => 1]));
+
+        return '?collection='.urlencode(self::STEM);
+    }
+
+    /** @return list<string> */
+    private function listedTitles(string $query): array
+    {
+        $titles = array_column(array_column($this->getJson('/frame/resources/records'.$query)->assertOk()->json('data'), 'fields'), 'title');
+        sort($titles);
+
+        return $titles;
+    }
+
+    public function test_the_served_filter_schema_lists_the_envelope_health_facet_with_its_three_labelled_options(): void
+    {
+        $query = $this->healthFixture();
+        $health = $this->getJson('/frame/resources/records/filters/schema'.$query)->assertOk()->json('data.properties.health');
+        $this->assertSame('set', $health['x-filter']['operator'] ?? null);
+        $this->assertSame('multiselect', $health['x-filter']['control'] ?? null);
+        $this->assertSame([
+            ['value' => 'current', 'label' => 'Current'],
+            ['value' => 'behind', 'label' => 'Behind the schema'],
+            ['value' => 'failed', 'label' => 'Migration failed'],
+        ], $health['x-filter']['options'] ?? null);
+        $this->assertSame('Health', $health['title'] ?? null);
+    }
+
+    public function test_each_health_option_returns_exactly_its_rows(): void
+    {
+        $query = $this->healthFixture();
+        $this->assertSame(['behind', 'current', 'failed'], $this->listedTitles($query));
+        $this->assertSame(['current'], $this->listedTitles($query.'&filter[health]=current'));
+        $this->assertSame(['behind'], $this->listedTitles($query.'&filter[health]=behind'));
+        $this->assertSame(['failed'], $this->listedTitles($query.'&filter[health]=failed'));
+        $this->assertSame(['behind', 'failed'], $this->listedTitles($query.'&filter[health]=behind,failed'));
+    }
+
+    public function test_the_health_facet_narrows_together_with_a_payload_facet(): void
+    {
+        $query = $this->healthFixture();
+        $this->assertSame(['behind'], $this->listedTitles($query.'&filter[health]=behind,failed&filter[title]=behind'));
+        $this->assertSame([], $this->listedTitles($query.'&filter[health]=current&filter[title]=behind'));
     }
 
     public function test_the_declared_address_is_required_on_every_runtime_read_surface(): void
