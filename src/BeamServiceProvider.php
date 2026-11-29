@@ -173,6 +173,7 @@ use Splicewire\Beam\Doctor\Support\FamilyTailwindScan;
 use Splicewire\Beam\Doctor\Support\TrackerTicketStatus;
 use Splicewire\Beam\Doctor\TestRunnerConformanceAudit;
 use Splicewire\Beam\Doctor\UndeclaredAffordanceAudit;
+use Splicewire\Beam\Doctor\UndeclaredAgentOfferAudit;
 use Splicewire\Beam\Doctor\UndeclaredInputAudit;
 use Splicewire\Beam\Doctor\UndeclaredOperationSummaryAudit;
 use Splicewire\Beam\Doctor\UndeclaredOutputAudit;
@@ -1704,6 +1705,9 @@ class BeamServiceProvider extends PackageServiceProvider implements ChainsTraitM
         // frame draws them, counted warn-level on the same schedule, plus declared affordances frame cannot
         // place (a `ParentSubject` op). Registry-side, like the two above.
         $manifest->register('splicewire/laravel-beam', UndeclaredAffordanceAudit::class);
+        // The `agent:` twin (ai-maturity-angle 09): admissible ops and resources that never said whether the
+        // generic record tools offer them, counted warn-level on the same schedule.
+        $manifest->register('splicewire/laravel-beam', UndeclaredAgentOfferAudit::class);
         $manifest->register('splicewire/laravel-beam', FramedDeclarationAudit::class, gate: false);
         $manifest->register('splicewire/laravel-beam', FrameWireKeysAudit::class, gate: false);
         $manifest->register('splicewire/laravel-beam', UndeclaredOperationSummaryAudit::class);

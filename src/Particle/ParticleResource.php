@@ -356,7 +356,20 @@ class ParticleResource implements HasRegistryKey
          * @var list<Requires>|null
          */
         public ?array $requires = null,
+        /**
+         * ai-maturity-angle 09 (ticket 01 Ruling 2): what the generic record tools offer agents here.
+         * {@see AgentAccess::Read} offers the records to read; {@see AgentAccess::Write} also to create and update
+         * (never delete). `false` is declared not offered; `null` is undeclared, the residue
+         * {@see \Splicewire\Beam\Doctor\UndeclaredAgentOfferAudit} counts. A declaration, never a grant: each call is
+         * authorized as its actor through this resource's read guard or write gate.
+         *
+         * `Write` on a `readOnly` resource is refused here, because the resource itself refuses every write.
+         */
+        public AgentAccess|false|null $agent = null,
     ) {
+        if ($agent === AgentAccess::Write && $readOnly) {
+            throw new InvalidArgumentException("Particle resource [{$key}] declares `agent: AgentAccess::Write` but is `readOnly`; declare `AgentAccess::Read`.");
+        }
         Requires::assertList($requires, "Particle resource [{$key}]");
 
         foreach ($requires ?? [] as $requirement) {

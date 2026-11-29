@@ -5,7 +5,7 @@ namespace {{ namespace }};
 use {{ namespacedModel }};
 use Schemastud\Frame\Attributes\Column;
 use Spatie\LaravelData\Data;
-{{ requiresImport }}use Splicewire\Beam\Particle\Attributes\ParticleResource;
+{{ requiresImport }}{{ agentImport }}use Splicewire\Beam\Particle\Attributes\ParticleResource;
 
 /**
  * The READ projection for the `{{ key }}` particle resource, and its declaration site.
@@ -39,7 +39,10 @@ use Spatie\LaravelData\Data;
     backing: {{ backing }}::class,
     input: {{ inputSlot }},
     readOnly: {{ readOnly }},
-{{ authorizationLine }}{{ sectionLine }}{{ graphLine }}    // ADR-0230 Public Read — declared EXPLICITLY, never silent. A guest (a null actor) is refused on every
+{{ authorizationLine }}{{ sectionLine }}{{ graphLine }}    // Whether the generic record tools offer this resource to agents: `AgentAccess::Read` / `AgentAccess::Write`,
+    // or `false` to keep it out. Declared EXPLICITLY: leaving it off is undeclared, and the doctor counts it.
+    agent: {{ agent }},
+    // ADR-0230 Public Read — declared EXPLICITLY, never silent. A guest (a null actor) is refused on every
     // read path UNLESS this names the Data class a guest may read: `{{ class }}::class` when every field it
     // projects is public, or a narrower Data class. Leave `null` for an authenticated-only resource — do not
     // delete the slot: `splicewire:beam:doctor` counts a guest-reachable resource that declares none.

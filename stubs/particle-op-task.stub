@@ -6,8 +6,7 @@ use {{ namespacedInputClass }};
 use {{ namespacedModel }};
 use {{ namespacedOutputClass }};
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Http\Request;
-use LogicException;
+{{ handlerImport }}use LogicException;
 {{ requiresImport }}use Splicewire\Beam\Particle\Attributes\ParticleOp;
 use Splicewire\Beam\Particle\OperationKind;
 
@@ -38,6 +37,7 @@ use Splicewire\Beam\Particle\OperationKind;
     kind: OperationKind::Task,
     ability: '{{ ability }}',
     affordance: {{ affordance }},
+    agent: {{ agent }},
     input: {{ inputClass }}::class,
     output: {{ outputClass }}::class,
 {{ requiresSlot }})]
@@ -47,9 +47,9 @@ class {{ class }}
      * Build the job this task dispatches. Do NOT do the work here — return the job and the framework decides
      * sync vs async.
      */
-    public static function handle({{ model }} $model, Request $request, mixed $actor): ShouldQueue
+    public static function handle({{ handleParams }}): ShouldQueue
     {
-        $input = {{ inputClass }}::from($request->all());
+{{ handleInput }}
 
         throw new LogicException(sprintf(
             'Return the ShouldQueue job [%s] dispatches for %s#%s (input: %s).',

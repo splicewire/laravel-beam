@@ -132,6 +132,12 @@ class ParticleOp
      *                                         (agreements 05) — `[new Requires('terms')]`; `null` declares none and
      *                                         is never counted. {@see ParticleOperation} carries its rules
      * @param  bool  $recordsAssent  this Write handler records an Agreement member through the Beam port
+     * @param  bool|null  $agent  whether this op is offered to agents through the generic record tools
+     *                            (ai-maturity-angle 09): `true` offers it, `false` declares it not offered, `null` is
+     *                            undeclared and counted by `particle.operation-agent`. `true` is refused unless the op
+     *                            has a string `ability:`, a declared `input:`, a `summary:`, a non-stream kind, a
+     *                            one-`OperationCall` handler and a Record, Column, Actor or No subject.
+     *                            {@see ParticleOperation} carries the rules. The generator emits it explicitly
      */
     public function __construct(
         public string $resource,
@@ -153,5 +159,6 @@ class ParticleOp
         public ?array $errors = null,
         public ?array $requires = null,
         public bool $recordsAssent = false,
+        public ?bool $agent = null,
     ) {}
 }

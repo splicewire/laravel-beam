@@ -193,6 +193,12 @@ class MakeParticleResourceCommand extends ParticleGeneratorCommand
             return self::FAILURE;
         }
 
+        if (($refusal = $this->agentRefusal()) !== null) {
+            $this->components->error($refusal);
+
+            return self::FAILURE;
+        }
+
         // tutorial-dx 06: `--read-only` declares no write shape (`input: false`), so there is no write DTO to emit and none
         // for the next step to delete.
         if (! $this->option('read-only')) {
@@ -289,6 +295,10 @@ class MakeParticleResourceCommand extends ParticleGeneratorCommand
 
         $findings = $this->undeclaredWhenMounted(fn () => Particle::mount($this->resolvedKey, $this->resolvedKey));
         $resource = $this->laravel->make(\Splicewire\Beam\Particle\ParticleResourceRegistry::class)->find($this->resolvedKey);
+        // ai-maturity-angle 09: the emitted resource declares `agent:` (undeclared is what the doctor counts).
+        if ($resource !== null && $resource->agent === null) {
+            $findings[] = 'The emitted resource must declare `agent:` (AgentAccess::Read, AgentAccess::Write, or false).';
+        }
         if ($resource?->label !== $this->resourceLabel()) {
             $findings[] = 'The emitted resource must declare its label (use --label= for an addressable resource that is not presented).';
         }
@@ -404,6 +414,8 @@ PHP;
             'inputSlot' => $readOnly ? 'false' : class_basename($this->inputClass).'::class',
             'inputNote' => $readOnly ? '`false`: this resource accepts no writes' : 'the write DTO '.class_basename($this->inputClass),
             'readOnly' => $readOnly ? 'true' : 'false',
+            // ai-maturity-angle 09: `--agent=read|write` offers it to the record tools; omitted ⇒ `agent: false`.
+            ...$this->agentTokens(),
             'publicRead' => $this->option('public') ? $readClass.'::class' : 'null',
             // agreements 05: `--requires=terms [--requires-on=write]` emits the slot; omitted, nothing.
             ...$this->requiresTokens((string) $this->option('requires-on')),
@@ -664,6 +676,45 @@ PHP;
             ['public', null, InputOption::VALUE_NONE, 'Declare the read class as the Public Read (publicRead: <Name>Data::class): a guest may read every field it projects'],
             ['requires', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Declare a requires: slot naming this Agreement key (repeatable, or a comma list); omitted ⇒ no slot is written'],
             ['requires-on', null, InputOption::VALUE_REQUIRED, 'With --requires: which verbs it binds — read (list + detail), write (create, update, delete), both, or create (only a write that makes a new record)', 'both'],
+            ['agent', null, InputOption::VALUE_REQUIRED, 'read | write — offer the resource to agents through the generic record tools (agent: AgentAccess::Read|Write). Omitted ⇒ agent: false. write is refused with --read-only'],
+        ];
+    }
+
+    /** ai-maturity-angle 09: why `--agent` cannot be honoured, or null. */
+    protected function agentRefusal(): ?string
+    {
+        $agent = $this->agentOption();
+
+        if ($agent === null) {
+            return null;
+        }
+        if (\Splicewire\Beam\Particle\AgentAccess::tryFrom($agent) === null) {
+            return sprintf('Unknown --agent [%s]. One of: read, write.', $agent);
+        }
+        if ($agent === 'write' && $this->option('read-only')) {
+            return '--agent=write cannot be offered on a --read-only resource: it accepts no writes. Use --agent=read.';
+        }
+
+        return null;
+    }
+
+    /** The `--agent` access as given, or null when the option was left off. */
+    protected function agentOption(): ?string
+    {
+        $agent = $this->option('agent');
+
+        return is_string($agent) ? $agent : null;
+    }
+
+    /** @return array{agent: string, agentImport: string} */
+    protected function agentTokens(): array
+    {
+        $agent = $this->agentOption();
+        $access = $agent === null ? null : \Splicewire\Beam\Particle\AgentAccess::tryFrom($agent);
+
+        return [
+            'agent' => $access === null ? 'false' : 'AgentAccess::'.$access->name,
+            'agentImport' => $access === null ? '' : "use Splicewire\\Beam\\Particle\\AgentAccess;\n",
         ];
     }
 }

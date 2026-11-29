@@ -627,6 +627,20 @@ class ParticleGeneratorTest extends TestCase
             ])->assertSuccessful();
         }
 
+        // ai-maturity-angle 09: the one-OperationCall handler `--agent` emits is held to the same bar.
+        foreach ([OperationKind::Read, OperationKind::Write, OperationKind::Task] as $kind) {
+            $this->artisan('splicewire:beam:make:particle-op', [
+                'name' => 'FmtAgent'.Str::studly($kind->value).'Op',
+                '--resource' => 'lyrics',
+                '--model' => 'Lyric',
+                '--kind' => $kind->value,
+                '--agent' => true,
+                '--summary' => 'Format check.',
+            ])->assertSuccessful();
+        }
+        $this->artisan('splicewire:beam:make:particle-resource', ['name' => 'FmtAgentLyric', '--model' => 'Lyric', '--agent' => 'read'])
+            ->assertSuccessful();
+
         // Only the GENERATED trees — app/Models holds this test's own hand-written fixture.
         $process = Process::fromShellCommandline(sprintf(
             'XDEBUG_MODE=off %s --test %s %s 2>&1',

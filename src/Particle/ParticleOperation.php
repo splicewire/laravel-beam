@@ -12,6 +12,8 @@ use Spatie\LaravelData\Data;
 use Splicewire\Beam\Agreements\Data\RequirementRefusalData;
 use Splicewire\Beam\Agreements\RequirementDeclarations;
 use Splicewire\Beam\Agreements\Requires;
+use Splicewire\Beam\Particle\Subject\ActorSubject;
+use Splicewire\Beam\Particle\Subject\ColumnSubject;
 use Splicewire\Beam\Particle\Subject\NoSubject;
 use Splicewire\Beam\Authorization\AbilityResolver;
 use Splicewire\Beam\Doctor\RequirementRefusalDeclaredAudit;
@@ -511,6 +513,10 @@ class ParticleOperation implements HasRegistryKey
      * @param  bool  $recordsAssent  for a Write operation, declares that its handler records the submitted Agreement
      *                               member through {@see \Splicewire\Beam\Agreements\AssentRecorder}; required when
      *                               an occurrence or creates-its-subject Requirement is attached
+     * @param  bool|null  $agent  whether the generic record tools offer this op to agents (ai-maturity-angle 09):
+     *                            `true` offers it, `false` is declared not offered, `null` is undeclared and counted
+     *                            by {@see \Splicewire\Beam\Doctor\UndeclaredAgentOfferAudit}. `true` must pass
+     *                            {@see agentRefusals()}, so a refused declaration fails at registration
      */
     public function __construct(
         public string $resource,
@@ -534,6 +540,7 @@ class ParticleOperation implements HasRegistryKey
         public ?array $errors = null,
         public ?array $requires = null,
         public bool $recordsAssent = false,
+        public ?bool $agent = null,
     ) {
         if ($recordsAssent && $kind !== OperationKind::Write) {
             throw new InvalidArgumentException("Particle operation [{$resource}.{$name}] can declare recordsAssent only when its kind is Write.");
@@ -559,6 +566,102 @@ class ParticleOperation implements HasRegistryKey
         $this->assertOutputMatchesKind();
         $this->assertAffordanceSpelling();
         $this->assertErrorsDeclareRefusals();
+        $this->assertAgentAdmission();
+    }
+
+    /**
+     * The subject resolvers an agent-offered op may declare (ai-maturity-angle 01 Ruling 3). Their coordinates are
+     * `['id']` or `[]`, which a tool call can supply. `ParentSubject` reads its parent from an edge's route defaults and
+     * a host resolver may read anything, so both wait for their own ticket (Ruling 14).
+     *
+     * @var list<class-string<ResolvesOperationSubject>>
+     */
+    public const AGENT_SUBJECTS = [RecordSubject::class, ColumnSubject::class, ActorSubject::class, NoSubject::class];
+
+    /**
+     * Why `agent: true` cannot be admitted on this op, one sentence per rule it breaks; empty when it can
+     * (ai-maturity-angle 01 Ruling 3). The constructor, the generator's check and
+     * {@see \Splicewire\Beam\Doctor\UndeclaredAgentOfferAudit} all read this one list, so they cannot disagree.
+     *
+     * `signed:` is not a rule: a tool has no signature plane, so it always falls through to `ability:`.
+     *
+     * @return list<string>
+     */
+    public function agentRefusals(): array
+    {
+        $refusals = [];
+
+        if (! is_string($this->ability) || $this->ability === '') {
+            $refusals[] = 'it declares no string `ability:`, and an ungated op offered to a model is an open door';
+        }
+        if ($this->input !== false && ! (is_string($this->input) && is_subclass_of($this->input, Data::class))) {
+            $refusals[] = 'its `input:` is not declared as a Data class or `false`';
+        }
+        if (trim($this->summary ?? '') === '') {
+            $refusals[] = 'it declares no `summary:`, which is what the model reads to choose it';
+        }
+        if ($this->kind === OperationKind::Stream) {
+            $refusals[] = 'it is a Stream, and a tool call cannot hold a stream open';
+        }
+        if (! $this->takesOnlyOperationCall()) {
+            $refusals[] = 'its handler does not take exactly one `OperationCall` (a legacy handler reads the Request)';
+        }
+        if (! in_array($this->subjectResolverClass(), self::AGENT_SUBJECTS, true)) {
+            $refusals[] = sprintf('its subject resolver [%s] is not one of %s', $this->subjectResolverClass(), implode(', ', array_map(
+                fn (string $class): string => class_basename($class), self::AGENT_SUBJECTS,
+            )));
+        }
+
+        return $refusals;
+    }
+
+    /** Whether the generic record tools offer this op: declared `agent: true` (admitted at registration). */
+    public function offeredToAgents(): bool
+    {
+        return $this->agent === true;
+    }
+
+    /** Whether `agent:` was left undeclared — the residue state, not the declared `false`. */
+    public function agentUndeclared(): bool
+    {
+        return $this->agent === null;
+    }
+
+    /** The class of this op's subject resolver; an undeclared `subject:` is {@see RecordSubject}. */
+    public function subjectResolverClass(): string
+    {
+        return match (true) {
+            $this->subject instanceof ResolvesOperationSubject => $this->subject::class,
+            is_string($this->subject) => ltrim($this->subject, '\\'),
+            default => RecordSubject::class,
+        };
+    }
+
+    private function takesOnlyOperationCall(): bool
+    {
+        try {
+            return OperationCall::wantedBy($this->handle)
+                && (new \ReflectionFunction($this->handle))->getNumberOfParameters() === 1;
+        } catch (\LogicException) {
+            return false;
+        }
+    }
+
+    private function assertAgentAdmission(): void
+    {
+        if ($this->agent !== true) {
+            return;
+        }
+
+        $refusals = $this->agentRefusals();
+
+        if ($refusals !== []) {
+            throw new InvalidArgumentException(sprintf(
+                'Particle operation [%s] declares `agent: true`, which is refused: %s. Fix the declaration, or declare `agent: false`.',
+                $this->key(),
+                implode('; ', $refusals),
+            ));
+        }
     }
 
     private static function subjectIsAbsent(ResolvesOperationSubject|string|null $subject): bool

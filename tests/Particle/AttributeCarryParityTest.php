@@ -201,6 +201,9 @@ class AttributeCarryParityTest extends TestCase
     errors: [422 => CarryFixtureOutput::class],
     requires: [new \Splicewire\Beam\Agreements\Requires('carry-terms', scope: 'organisation')],
     recordsAssent: true,
+    // `false`, not `true`: this fixture's custom subject and non-OperationCall handler are refused admission, and
+    // `false` is still a non-default value the carry must deliver.
+    agent: false,
 )]
 class CarryFixtureOp
 {
@@ -249,6 +252,8 @@ class CarryFixtureOp
     filterable: true,
     publicRead: 'carry-public-read',
     requires: [new \Splicewire\Beam\Agreements\Requires('carry-terms', on: 'write')],
+    // `Read`, because this fixture is `readOnly` and `Write` on a read-only resource is refused.
+    agent: \Splicewire\Beam\Particle\AgentAccess::Read,
 )]
 class CarryFixtureResource {}
 

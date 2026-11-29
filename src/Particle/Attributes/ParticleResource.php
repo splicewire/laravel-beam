@@ -13,6 +13,7 @@ use Splicewire\Beam\Agreements\Requires;
 use Splicewire\Beam\Authorization\ResourceReadPolicy;
 use Splicewire\Beam\Graph\Edges\GraphEdges;
 use Splicewire\Beam\Http\Particle\ParticleController;
+use Splicewire\Beam\Particle\AgentAccess;
 use Splicewire\Beam\Particle\ParticleFrameResourceHandler;
 use Splicewire\Beam\Particle\ParticleOperation;
 use Splicewire\Beam\Particle\ParticleResourceRegistry;
@@ -170,5 +171,13 @@ class ParticleResource
          * does not fatal a host at `package:discover`. Remove once released extensions have moved on.
          */
         ?bool $filterable = null,
+        /**
+         * ai-maturity-angle 09: what the generic record tools offer agents on this resource. `AgentAccess::Read`
+         * offers its records to read, `AgentAccess::Write` to read, create and update (no delete), `false` declares
+         * it not offered, and `null` is undeclared and counted by `particle.resource-agent`. Carried verbatim onto
+         * {@see \Splicewire\Beam\Particle\ParticleResource::$agent}. Last in the list, after the deprecated slot, so
+         * no positional argument moves.
+         */
+        public AgentAccess|false|null $agent = null,
     ) {}
 }

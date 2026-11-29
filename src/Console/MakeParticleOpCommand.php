@@ -163,6 +163,14 @@ class MakeParticleOpCommand extends ParticleGeneratorCommand
 
         $this->resolvedAffordance = $affordance === 'action' ? "'action'" : 'false';
 
+        // `agent:` is emitted EXPLICITLY too (ai-maturity-angle 09): `false` unless `--agent`, which needs what
+        // admission needs, so a generated `agent: true` never fails its own registration.
+        if (($refusal = $this->agentRefusal($kind)) !== null) {
+            $this->components->error($refusal);
+
+            return self::FAILURE;
+        }
+
         $event = $this->option('event');
         $this->resolvedEvent = is_string($event) && $event !== ''
             ? $event
@@ -247,6 +255,34 @@ class MakeParticleOpCommand extends ParticleGeneratorCommand
         return null;
     }
 
+    /**
+     * ai-maturity-angle 09: why `--agent` cannot be honoured, or null. A stream is never admitted, and an offered op
+     * must say what it does in `summary:` (the sentence a model reads to choose it), so `--agent` takes `--summary`.
+     */
+    protected function agentRefusal(OperationKind $kind): ?string
+    {
+        if (! $this->option('agent')) {
+            return null;
+        }
+        if ($kind === OperationKind::Stream) {
+            return '--agent cannot offer a stream operation to agents: a tool call cannot hold a stream open.';
+        }
+        if ($this->summaryOption() === '') {
+            return '--agent needs --summary="…": an operation offered to agents must say what it does, because that '
+                .'sentence is what a model reads to choose it.';
+        }
+
+        return null;
+    }
+
+    /** The trimmed `--summary` sentence, or `''` when none was given. */
+    protected function summaryOption(): string
+    {
+        $summary = $this->option('summary');
+
+        return is_string($summary) ? trim($summary) : '';
+    }
+
     /** Where a subject-free op's mount line must go, printed with it and written into the class's docblock. */
     protected function placementWarning(): string
     {
@@ -307,9 +343,36 @@ class MakeParticleOpCommand extends ParticleGeneratorCommand
         $op = $this->loadEmitted()[array_key_first($this->emitted)];
         $this->laravel->make(AttributedParticleDiscovery::class)->discover(classes: [$op]);
 
-        return $this->undeclaredWhenMounted(
-            fn () => Particle::ops($this->resolvedResource, $this->resolvedResource, [$op]),
-        );
+        return [
+            ...$this->agentFindings($op),
+            ...$this->undeclaredWhenMounted(
+                fn () => Particle::ops($this->resolvedResource, $this->resolvedResource, [$op]),
+            ),
+        ];
+    }
+
+    /**
+     * ai-maturity-angle 09: the emitted op must declare `agent:` (undeclared is the residue the audit counts), and an
+     * offered one must pass admission. A refused `agent: true` already throws at discovery; this names it plainly.
+     *
+     * @return list<string>
+     */
+    protected function agentFindings(string $class): array
+    {
+        $operation = $this->laravel->make(\Splicewire\Beam\Particle\ParticleOperationRegistry::class)
+            ->find($this->resolvedResource, $this->resolvedOpName);
+
+        if ($operation === null) {
+            return [sprintf('%s did not register as %s.%s, so its `agent:` slot could not be checked', $class, $this->resolvedResource, $this->resolvedOpName)];
+        }
+        if ($operation->agentUndeclared()) {
+            return [sprintf('%s declares no `agent:`; declare `agent: true` or `agent: false`', $class)];
+        }
+        if ($operation->offeredToAgents() && ($refusals = $operation->agentRefusals()) !== []) {
+            return [sprintf('%s declares `agent: true`, which is refused: %s', $class, implode('; ', $refusals))];
+        }
+
+        return [];
     }
 
     /**
@@ -325,6 +388,8 @@ class MakeParticleOpCommand extends ParticleGeneratorCommand
             'kindLabel' => $this->resolvedKind->value,
             'ability' => $this->resolvedAbility,
             'affordance' => $this->resolvedAffordance,
+            'agent' => $this->option('agent') ? 'true' : 'false',
+            ...$this->handlerTokens(),
             'event' => $this->resolvedEvent,
             'model' => class_basename($this->resolvedModel),
             'namespacedModel' => $this->resolvedModel,
@@ -338,6 +403,64 @@ class MakeParticleOpCommand extends ParticleGeneratorCommand
             // agreements 05: `--requires=terms` emits `requires: [new Requires('terms')],`; omitted, nothing.
             ...$this->requiresTokens(),
         ];
+    }
+
+    /**
+     * The handler's signature and first lines. `--agent` emits the one-`OperationCall` handler admission requires, which
+     * reads its subject and validated input off the call and nothing off the request; otherwise the legacy
+     * `(model, request, actor)` handler is unchanged. The stream stub keeps its own signature (it is never offered).
+     *
+     * @return array<string, string>
+     */
+    protected function handlerTokens(): array
+    {
+        $input = class_basename($this->inputClass);
+        $model = class_basename($this->resolvedModel);
+        $noSubject = (bool) $this->option('no-subject');
+
+        if (! $this->option('agent')) {
+            return [
+                'handlerImport' => "use Illuminate\\Http\\Request;\n",
+                'handleParams' => $this->resolvedKind === OperationKind::Task
+                    ? "{$model} \$model, Request \$request, mixed \$actor"
+                    : ($noSubject ? 'mixed $subject' : "{$model} \$model").', Request $request, mixed $actor',
+                'handleInput' => $this->resolvedKind === OperationKind::Task
+                    ? "        \$input = {$input}::from(\$request->all());"
+                    : "        // The declared `input:` has already been validated by the controller; hydrate it and do the work.\n"
+                        ."        \$input = {$input}::from(\$request->all());",
+            ];
+        }
+
+        $subject = $noSubject ? '' : "        /** @var {$model} \$model */\n        \$model = \$call->context->subject;\n";
+
+        return [
+            'handlerImport' => "use Splicewire\\Beam\\Particle\\OperationCall;\n",
+            'handleParams' => 'OperationCall $call',
+            'handleInput' => "        // Offered to agents (`agent: true`): the input arrives validated on the call. Read nothing else off\n"
+                ."        // `\$call->context->request`, which on a tool call carries only the input and the actor.\n"
+                ."        /** @var {$input} \$input */\n"
+                ."        \$input = \$call->input;\n"
+                .rtrim($subject, "\n"),
+        ];
+    }
+
+    /**
+     * The emitted class with the `--summary` sentence in place of the stub's `summary: null` line.
+     */
+    protected function buildClass($name): string
+    {
+        $source = parent::buildClass($name);
+        $summary = $this->summaryOption();
+
+        if ($summary === '') {
+            return $source;
+        }
+
+        return str_replace(
+            'summary: null, // Describe this endpoint; omission is reported by the doctor.',
+            'summary: '.var_export($summary, true).',',
+            $source,
+        );
     }
 
     /** @return array<string, string> */
@@ -372,6 +495,8 @@ class MakeParticleOpCommand extends ParticleGeneratorCommand
             ['model', 'm', InputOption::VALUE_REQUIRED, 'The Eloquent model to TYPE-HINT `handle()` with (default: derived from the resource key). It no longer emits a `model:` slot — particle-operation-surface 18 retired that, and the subject is resolved from the resource'],
             ['ability', 'a', InputOption::VALUE_REQUIRED, 'The ability checked before the op runs (default: view for read/stream, update for write/task)'],
             ['affordance', null, InputOption::VALUE_REQUIRED, "action | false — whether frame draws the op as an action on its resource's framed screen (a form from `input:`), or keeps it API-only. Emitted explicitly either way", 'false'],
+            ['agent', null, InputOption::VALUE_NONE, 'Offer the op to agents through the generic record tools (agent: true): emits the one-OperationCall handler admission requires, and needs --summary. Omitted ⇒ agent: false. Not for streams'],
+            ['summary', null, InputOption::VALUE_REQUIRED, 'The summary: sentence (what the op does, in buyer words); required with --agent'],
             ['event', 'e', InputOption::VALUE_REQUIRED, 'Stream only: the wire event name the output map is keyed by (default: <name>_status)'],
             ['data-namespace', null, InputOption::VALUE_REQUIRED, 'Namespace for the emitted input/output Data classes (default: App\Data)'],
             ['force', 'f', InputOption::VALUE_NONE, 'Overwrite the operation class if it already exists'],

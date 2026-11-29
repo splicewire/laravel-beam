@@ -4,8 +4,7 @@ namespace {{ namespace }};
 
 use {{ namespacedInputClass }};
 {{ modelImport }}use {{ namespacedOutputClass }};
-use Illuminate\Http\Request;
-{{ requiresImport }}use Splicewire\Beam\Particle\Attributes\ParticleOp;
+{{ handlerImport }}{{ requiresImport }}use Splicewire\Beam\Particle\Attributes\ParticleOp;
 use Splicewire\Beam\Particle\OperationKind;
 {{ noSubjectImport }}
 /**
@@ -41,15 +40,15 @@ use Splicewire\Beam\Particle\OperationKind;
     kind: OperationKind::{{ kind }},
     ability: '{{ ability }}',
     affordance: {{ affordance }},
+    agent: {{ agent }},
     input: {{ inputClass }}::class,
     output: {{ outputClass }}::class,
 {{ subjectSlots }}{{ requiresSlot }})]
 class {{ class }}
 {
-    public static function handle({{ subjectParam }}, Request $request, mixed $actor): {{ outputClass }}
+    public static function handle({{ handleParams }}): {{ outputClass }}
     {
-        // The declared `input:` has already been validated by the controller; hydrate it and do the work.
-        $input = {{ inputClass }}::from($request->all());
+{{ handleInput }}
 
         return {{ outputReturn }};
     }

@@ -204,6 +204,7 @@ class AttributedParticleDiscovery
             createAffordance: $attribute->createAffordance,
             graph: $attribute->graph,
             requires: $attribute->requires,
+            agent: $attribute->agent,
         );
     }
 
@@ -249,6 +250,7 @@ class AttributedParticleDiscovery
             errors: $attribute->errors,
             requires: $attribute->requires,
             recordsAssent: $attribute->recordsAssent,
+            agent: $attribute->agent,
         ), by: Registrant::fromClass($class));
     }
 

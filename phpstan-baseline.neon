@@ -2068,17 +2068,11 @@ parameters:
 			message: '#^Closure invoked with 2 parameters, 1 required\.$#'
 			identifier: arguments.count
 			count: 1
-			path: src/Http/Particle/ParticleOperationController.php
+			path: src/Particle/OperationInvoker.php
 
 		-
 			message: '#^Expression on left side of \?\? is not nullable\.$#'
 			identifier: nullCoalesce.expr
-			count: 1
-			path: src/Http/Particle/ParticleOperationController.php
-
-		-
-			message: '#^Parameter \#2 \$ability of method Splicewire\\Beam\\Authorization\\AbilityResolver\:\:denies\(\) expects string, string\|false\|null given\.$#'
-			identifier: argument.type
 			count: 1
 			path: src/Http/Particle/ParticleOperationController.php
 

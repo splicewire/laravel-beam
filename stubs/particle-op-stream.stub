@@ -39,6 +39,7 @@ use Splicewire\Beam\Particle\OperationKind;
     kind: OperationKind::Stream,
     ability: '{{ ability }}',
     affordance: {{ affordance }},
+    agent: false, // A stream cannot be offered to agents: a tool call cannot hold it open.
     input: {{ inputClass }}::class,
     output: ['{{ event }}' => [{{ outputClass }}::class]],
 {{ requiresSlot }})]
