@@ -2,6 +2,8 @@
 
 namespace Splicewire\Beam\Enums;
 
+use Schemastud\DataSchemas\Attributes\Title;
+use Schemastud\DataSchemas\Contracts\ProvidesEnumLabel;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
 /**
@@ -16,14 +18,26 @@ use Spatie\TypeScriptTransformer\Attributes\TypeScript;
  * Ticket 02 folds `Package`, `Host` and `Provider` only. `Operator` and `Tenant` are declared here so a section
  * can name them as its ceiling today; their rows arrive with the override store.
  */
-#[TypeScript]
-enum ConfigTier: string
+#[TypeScript, Title('Config tier')]
+enum ConfigTier: string implements ProvidesEnumLabel
 {
     case Package = 'package';
     case Host = 'host';
     case Provider = 'provider';
     case Operator = 'operator';
     case Tenant = 'tenant';
+
+    /** The case's rendered label (launch 291, APP-09b): what a host shows for this option instead of its backing value. */
+    public function label(): string
+    {
+        return match ($this) {
+            self::Package => 'Package',
+            self::Host => 'Host',
+            self::Provider => 'Provider',
+            self::Operator => 'Operator',
+            self::Tenant => 'Tenant',
+        };
+    }
 
     public function rank(): int
     {

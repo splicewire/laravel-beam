@@ -2,6 +2,7 @@
 
 namespace Splicewire\Beam\Data\Config;
 
+use Schemastud\DataSchemas\Attributes\Title;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 use Splicewire\Beam\Data\BeamData;
 
@@ -20,7 +21,7 @@ use Splicewire\Beam\Data\BeamData;
  *
  * `file`/`line` are null for a binding declared on the key (`#[ConfigKey(env: …)]`) rather than found in a file.
  */
-#[TypeScript]
+#[TypeScript, Title('Config environment variable')]
 class ConfigEnvData extends BeamData
 {
     public function __construct(

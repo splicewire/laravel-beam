@@ -2,6 +2,7 @@
 
 namespace Splicewire\Beam\Graph\Data;
 
+use Schemastud\DataSchemas\Attributes\Title;
 use Spatie\LaravelData\Data;
 
 /**
@@ -10,6 +11,7 @@ use Spatie\LaravelData\Data;
  * The ordered nodes from the source record to the target, and the edges that connect them in order
  * (`edges[i]` runs from `nodes[i]` to `nodes[i+1]`). An empty `nodes` is "no path". References only (D4).
  */
+#[Title('Graph path')]
 class GraphPathData extends Data
 {
     /**

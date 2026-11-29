@@ -3,6 +3,7 @@
 namespace Splicewire\Beam\Graph\Data;
 
 use Schemastud\DataSchemas\Attributes\Description;
+use Schemastud\DataSchemas\Attributes\Title;
 use Spatie\LaravelData\Attributes\Validation\Min;
 use Spatie\LaravelData\Data;
 
@@ -12,6 +13,7 @@ use Spatie\LaravelData\Data;
  * within the bound, rather than from named starts. A negative depth or a non-positive limit is rejected
  * at validation (422), before the config ceiling (graph-operations 02 review N7).
  */
+#[Title('Graph slice query')]
 class GraphSliceInput extends Data
 {
     /**

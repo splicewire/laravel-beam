@@ -2,6 +2,7 @@
 
 namespace Splicewire\Beam\Data\Config;
 
+use Schemastud\DataSchemas\Attributes\Title;
 use Schemastud\Frame\Attributes\Column;
 use Spatie\LaravelData\Attributes\DataCollectionOf;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
@@ -48,6 +49,7 @@ use Splicewire\Beam\Particle\Attributes\ParticleResource;
     // ADR-0230 Public Read: none. A section names env vars and install paths, so no guest reads it.
     publicRead: null,
 )]
+#[Title('Config section')]
 class ConfigSectionData extends BeamData
 {
     /**

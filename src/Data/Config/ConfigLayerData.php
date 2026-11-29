@@ -2,6 +2,7 @@
 
 namespace Splicewire\Beam\Data\Config;
 
+use Schemastud\DataSchemas\Attributes\Title;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 use Splicewire\Beam\Data\BeamData;
 use Splicewire\Beam\Enums\ConfigTier;
@@ -11,7 +12,7 @@ use Splicewire\Beam\Enums\ConfigTier;
  * package value the host's top-level copy hides; `removed` is a key a service provider took out of `config()`.
  * A secret key's layers carry no values.
  */
-#[TypeScript]
+#[TypeScript, Title('Config layer')]
 class ConfigLayerData extends BeamData
 {
     public function __construct(

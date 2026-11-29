@@ -2,6 +2,7 @@
 
 namespace Splicewire\Beam\Data\Config;
 
+use Schemastud\DataSchemas\Attributes\Title;
 use Spatie\LaravelData\Attributes\DataCollectionOf;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 use Splicewire\Beam\Data\BeamData;
@@ -23,7 +24,7 @@ use Splicewire\Beam\Enums\ConfigTier;
  * - `closed`: the runtime tiers the package closed the key to (`#[ConfigKey(closed: ...)]`, config-sections 17). The
  *   Config area shows such a tier's layer as closed, not as "not set"; a stored row for it never applies.
  */
-#[TypeScript]
+#[TypeScript, Title('Config key')]
 class ConfigKeyData extends BeamData
 {
     /**

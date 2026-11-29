@@ -2,6 +2,7 @@
 
 namespace Splicewire\Beam\Graph\Data;
 
+use Schemastud\DataSchemas\Attributes\Title;
 use Spatie\LaravelData\Data;
 
 /**
@@ -10,6 +11,7 @@ use Spatie\LaravelData\Data;
  * Just the two reference lists — nodes and the edges between them — within the depth/limit the input
  * asked for. No payloads (D4).
  */
+#[Title('Graph slice')]
 class GraphSliceData extends Data
 {
     /**
