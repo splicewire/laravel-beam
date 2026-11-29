@@ -3,6 +3,7 @@
 namespace Splicewire\Beam\Config;
 
 use ReflectionClass;
+use RuntimeException;
 use Schemastud\DataSchemas\Attributes\MapValues;
 use Schemastud\DataSchemas\Generators\Generator;
 use Splicewire\Beam\Config\Attributes\ConfigKey;
@@ -174,6 +175,193 @@ class ConfigSectionSchema
             $schema['required'] = $required;
         }
 
+        // The same empty-array admission, carried down the Data graph into every `$def`. The loop above reaches only
+        // the section's own top-level keys; a `#[MapValues]` map nested in a Data class (at any depth) kept the bare
+        // `type: object` and rejected its own empty default. Only the admission is carried down — not the top-level
+        // `required` pruning (a nested object merges `replace`, so a provided object is complete) and not the
+        // `x-beam-config` keyword (it belongs to a declared key, never a nested property), so no other committed
+        // schema changes shape (cs13 W5 U1).
+        $this->admitNestedMaps($schema, $class);
+
         return $schema;
+    }
+
+    /**
+     * Carry the empty-array admission down the Data graph into every `$def`. Each nested class is resolved to the def
+     * the generator ACTUALLY emitted by following the parent property's `$ref` — a class implementing SchemaIdentity is
+     * keyed by its absolute versioned `$id` and ref'd by that id, never `#/$defs/<short>`, so a short-name lookup would
+     * miss it. Each def resolves to exactly ONE class: a def two DIFFERENT classes reach is a short-name collision the
+     * generator produced, which {@see self::collectDefs()} refuses loudly rather than guess which class's shape the
+     * def should take. A single class reached by more than one route is not a collision — it resolves to one def.
+     *
+     * @param  array<string, mixed>  $schema  mutated in place: entries under `$defs` gain the admission
+     * @param  class-string  $class
+     */
+    private function admitNestedMaps(array &$schema, string $class): void
+    {
+        $classByDef = [];
+        $this->collectDefs($schema, $class, $schema, $classByDef, []);
+        $this->admitCollectedMaps($schema, $classByDef);
+    }
+
+    /**
+     * Walk the Data graph from $class — paired with the schema node that describes it — and record the one class the
+     * generator ref'd to each `$def`, reading the def key from each property's actual `$ref` (never a reconstructed
+     * short name). A class is reached through the one nested Data member of a property, a `#[MapValues(Entry::class)]`
+     * map's entry, or a `#[DataCollectionOf(Entry::class)]` list's entry — the edges {@see ConfigDataTypes} reads, the
+     * same source {@see ConfigSectionCoverage} walks. `$seen` (by value, keyed by class-string) terminates a cycle
+     * while still reaching a second class that shares a short name. When two DIFFERENT classes resolve to one def, the
+     * generator has collapsed them onto a single short-name def; this refuses it {@see self::shortNameCollision()}.
+     * Re-reaching the SAME class (one class, more than one route) resolves to the same def and is left as is.
+     *
+     * @param  array<string, mixed>  $root  the whole schema; its `$defs` are the def lookup
+     * @param  class-string  $class
+     * @param  array<string, mixed>  $node  the schema node whose `properties` describe $class
+     * @param  array<string, class-string>  $classByDef  def key => the one class resolving there, by `$ref`
+     * @param  array<class-string, true>  $seen
+     */
+    private function collectDefs(array $root, string $class, array $node, array &$classByDef, array $seen): void
+    {
+        if (isset($seen[$class])) {
+            return;
+        }
+
+        $seen[$class] = true;
+        $properties = is_array($node['properties'] ?? null) ? $node['properties'] : [];
+
+        foreach (ConfigWireNames::map($class) as $wire => [$property]) {
+            $nested = ConfigDataTypes::single($property)
+                ?? ConfigDataTypes::mapEntry($property)
+                ?? ConfigDataTypes::listEntry($property);
+
+            if ($nested === null || ! is_string($wire) || ! is_array($properties[$wire] ?? null)) {
+                continue;
+            }
+
+            $def = $this->defKeyFor($root, $properties[$wire]);
+
+            if ($def === null) {
+                continue;
+            }
+
+            if (isset($classByDef[$def]) && $classByDef[$def] !== $nested) {
+                throw $this->shortNameCollision($def, $classByDef[$def], $nested);
+            }
+
+            $classByDef[$def] = $nested;
+            $this->collectDefs($root, $nested, $root['$defs'][$def], $classByDef, $seen);
+        }
+    }
+
+    /**
+     * The `$defs` key the generator stored the class behind this property under, read from the property's own `$ref`:
+     * `#/$defs/<short>` strips (JSON-pointer-unescaped) to `<short>`; an absolute versioned `$id` IS the key, since
+     * `$defs` is keyed by that `$id`. Null when the property carries no `$ref`, or the ref names no known def.
+     *
+     * @param  array<string, mixed>  $root
+     * @param  array<string, mixed>  $property
+     */
+    private function defKeyFor(array $root, array $property): ?string
+    {
+        $ref = $this->firstRef($property);
+
+        if ($ref === null) {
+            return null;
+        }
+
+        $prefix = '#/$defs/';
+        $key = str_starts_with($ref, $prefix)
+            ? str_replace(['~1', '~0'], ['/', '~'], rawurldecode(substr($ref, strlen($prefix))))
+            : $ref;
+
+        return is_array($root['$defs'][$key] ?? null) ? $key : null;
+    }
+
+    /**
+     * The first `$ref` reachable in a property's schema fragment — directly, or inside an `anyOf`/`oneOf`/`allOf` arm
+     * (a nullable or union wrapper), a map's `additionalProperties`, or a list's `items`. A config property resolves
+     * to at most one nested Data class {@see ConfigDataTypes}, so at most one data `$ref` is reachable.
+     *
+     * @param  array<string, mixed>  $fragment
+     */
+    private function firstRef(array $fragment): ?string
+    {
+        if (isset($fragment['$ref']) && is_string($fragment['$ref'])) {
+            return $fragment['$ref'];
+        }
+
+        foreach (['anyOf', 'oneOf', 'allOf'] as $combiner) {
+            foreach ((array) ($fragment[$combiner] ?? []) as $arm) {
+                if (is_array($arm) && ($ref = $this->firstRef($arm)) !== null) {
+                    return $ref;
+                }
+            }
+        }
+
+        foreach (['additionalProperties', 'items'] as $child) {
+            if (is_array($fragment[$child] ?? null) && ($ref = $this->firstRef($fragment[$child])) !== null) {
+                return $ref;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Apply the empty-array admission to each collected `$def`, using the one class resolving there (a collision would
+     * have thrown, so there is never a second class to reconcile). For each `#[MapValues]` map that class declares, its
+     * def property — keyed by the same wire name — gains the admission when it still carries a `type: object` (so an
+     * earlier wrap is not doubled). A non-map property is left exactly as the generator wrote it. This mirrors the
+     * top-level loop in {@see self::annotated()}, one level down.
+     *
+     * @param  array<string, mixed>  $schema
+     * @param  array<string, class-string>  $classByDef
+     */
+    private function admitCollectedMaps(array &$schema, array $classByDef): void
+    {
+        foreach ($classByDef as $def => $class) {
+            if (! isset($schema['$defs'][$def]['properties']) || ! is_array($schema['$defs'][$def]['properties'])) {
+                continue;
+            }
+
+            foreach (ConfigWireNames::map($class) as $wire => [$property]) {
+                if (! is_string($wire) || ! is_array($schema['$defs'][$def]['properties'][$wire] ?? null)) {
+                    continue;
+                }
+
+                if ($property->getAttributes(MapValues::class) === []) {
+                    continue;
+                }
+
+                $property_schema = $schema['$defs'][$def]['properties'][$wire];
+
+                if (in_array('object', (array) ($property_schema['type'] ?? []), true)) {
+                    $schema['$defs'][$def]['properties'][$wire] = ['anyOf' => [$property_schema, ['type' => 'array', 'maxItems' => 0]]];
+                }
+            }
+        }
+    }
+
+    /**
+     * The generator keys an ordinary (non-SchemaIdentity) nested Data class's `$def` by its SHORT NAME, so two reachable
+     * classes that share a short name collapse onto one def. The empty-map admission cannot tell which class such a def
+     * belongs to, so this refuses loudly instead of guessing — naming both class-strings and the shared def key, and the
+     * two ways to separate them (root ruling f045ebb0, cs13 W5 U1).
+     *
+     * @param  class-string  $first   the class already resolved to $def
+     * @param  class-string  $second  the different class that also resolves to $def
+     */
+    private function shortNameCollision(string $def, string $first, string $second): RuntimeException
+    {
+        return new RuntimeException(sprintf(
+            'Config Section schema: the classes `%s` and `%s` both resolve to one `$def` `%s`. The data-schemas '
+            .'generator keys an ordinary nested Data class by its short name, so two classes with the same short '
+            .'name share a single def and the empty-map admission cannot tell which class it belongs to. Rename one '
+            .'class, or give one a SchemaIdentity (a schemaName and schemaVersion) so the generator keys it by an '
+            .'absolute $id instead.',
+            $first,
+            $second,
+            $def,
+        ));
     }
 }
