@@ -26,17 +26,9 @@ use Splicewire\Beam\Tests\TestCase;
  */
 class ConfigIdentifierLabelTest extends TestCase
 {
-    /** Ticket 02's label-less config classes, as the hosts' IdentifierLabelTest lists them. */
+    /** Ticket 02's label-less config classes, as the hosts' IdentifierLabelTest listed them; launch 291 labelled all nine. */
     private const KNOWN = [
-        'Splicewire\Beam\Data\Config\ConfigEnvData',
-        'Splicewire\Beam\Data\Config\ConfigKeyData',
-        'Splicewire\Beam\Data\Config\ConfigLayerData',
-        'Splicewire\Beam\Data\Config\ConfigSectionCountsData',
-        'Splicewire\Beam\Data\Config\ConfigSectionData',
-        'Splicewire\Beam\Data\Config\ConfigSectionFilesData',
-        'Splicewire\Beam\Enums\ConfigEffect',
-        'Splicewire\Beam\Enums\ConfigMerge',
-        'Splicewire\Beam\Enums\ConfigTier',
+        // Empty: launch 291 (APP-09b) labelled ticket 02's nine.
     ];
 
     public function test_every_class_the_config_particle_reaches_declares_its_label_or_is_a_listed_02_class(): void
