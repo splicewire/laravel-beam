@@ -64,6 +64,7 @@ class AgentOperationTest extends TestCase
             'legacy handler' => [['handle' => fn ($model, $request, $actor) => []], 'exactly one `OperationCall`'],
             'stream kind' => [['kind' => OperationKind::Stream, 'output' => null], 'a Stream'],
             'custom subject' => [['subject' => AgentCustomSubject::class], 'subject resolver'],
+            'non-Data input' => [['input' => AgentLedger::class], 'is not declared as a Data class or `false`'],
         ];
     }
 
