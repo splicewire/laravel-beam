@@ -1133,8 +1133,13 @@ class SplicewireClientGenerator implements Generator
     private function docType(array $type): string
     {
         $php = $this->phpType($type);
+        if ($php === 'array') {
+            return 'array<string, mixed>';
+        }
 
-        return $php === 'array' ? 'array<string, mixed>' : $php;
+        // An optional enum ref's constructor default is null (owner-review-20261112 93), so its docblock says so.
+        // Optional primitives are left as they were (a separate, pre-existing finding).
+        return $this->isOptional($type) && ($type['inner']['kind'] ?? null) === 'ref' ? $this->nullable($php) : $php;
     }
 
     /**
