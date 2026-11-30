@@ -3,7 +3,10 @@
 namespace Splicewire\Beam\Doctor\Support;
 
 use Composer\InstalledVersions;
+use Illuminate\Container\Container;
+use Illuminate\Contracts\Foundation\Application;
 use Splicewire\Beam\Config\ConfigSectionRegistry;
+use Splicewire\Beam\Install\ComposerVendorDirectory;
 
 /**
  * The census of declared config roots and who owns each (config-sections ticket 13, Part 3, taken report-only under
@@ -212,9 +215,10 @@ class ConfigRootCensus
 
     /**
      * The whole install from Composer's `installed.json` (name, absolute path, package-only requires) plus the host
-     * root appended LAST. `installed.json` is read beside the loaded `Composer\InstalledVersions`, so the same read
-     * serves a host install and a package checkout; its `require` map is the authoritative source for the beam ladder
-     * (the runtime {@see InstalledVersions} API does not expose requires).
+     * root appended LAST. `installed.json` is read from the vendor dir {@see ComposerVendorDirectory} resolves from the
+     * registered loaders, never beside whichever `Composer\InstalledVersions` file won the class definition, so the
+     * same read serves a host install and a package checkout; its `require` map is the authoritative source for the
+     * beam ladder (the runtime {@see InstalledVersions} API does not expose requires).
      *
      * @return list<array{name: string, path: string, requires: list<string>, isRoot: bool}>
      */
@@ -222,7 +226,7 @@ class ConfigRootCensus
     {
         $entries = [];
 
-        $file = dirname((new \ReflectionClass(InstalledVersions::class))->getFileName()).'/installed.json';
+        $file = ComposerVendorDirectory::resolve(self::hostBasePath()).'/composer/installed.json';
 
         if (is_file($file)) {
             $data = json_decode((string) file_get_contents($file), true);
@@ -267,6 +271,14 @@ class ConfigRootCensus
         }
 
         return $entries;
+    }
+
+    /** The running app's base path, preferred among the registered vendor dirs; null outside an application. */
+    private static function hostBasePath(): ?string
+    {
+        $app = Container::getInstance();
+
+        return $app instanceof Application ? $app->basePath() : null;
     }
 
     /**

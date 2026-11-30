@@ -3,7 +3,6 @@
 namespace Splicewire\Beam;
 
 use Closure;
-use Composer\Autoload\ClassLoader;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Console\Events\CommandStarting;
@@ -27,7 +26,6 @@ use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Number;
-use ReflectionClass;
 use Rushing\DataFilters\Contracts\ResourceModelResolver;
 use Rushing\DataFilters\DataFilterManager;
 use Rushing\DataFilters\Registry\ResourceDefinition as FilterResourceDefinition;
@@ -213,6 +211,7 @@ use Splicewire\Beam\Http\Particle\ParticleController;
 use Splicewire\Beam\Http\Particle\ParticleOperationController;
 use Splicewire\Beam\Http\PublicIntakeController;
 use Splicewire\Beam\Install\BeamInstallManifest;
+use Splicewire\Beam\Install\ComposerVendorDirectory;
 use Splicewire\Beam\Install\MigrationFiles;
 use Splicewire\Beam\Localization\BeamSchemaText;
 use Splicewire\Beam\Localization\BeamTranslator;
@@ -1253,8 +1252,8 @@ class BeamServiceProvider extends PackageServiceProvider implements ChainsTraitM
         });
 
         $this->app->singleton(TextNamespaces::class, fn ($app): TextNamespaces => TextNamespaces::fromComposer(
-            self::vendorDirectory(),
-            self::rootComposerJson(),
+            self::vendorDirectory($app->basePath()),
+            self::rootComposerJson($app->basePath()),
             // The CURRENT translator at each hint, not the one that existed when this was built.
             static fn () => $app->make('translator'),
         ));
@@ -1504,16 +1503,19 @@ class BeamServiceProvider extends PackageServiceProvider implements ChainsTraitM
         }
     }
 
-    /** The directory composer installed this host's packages into. */
-    private static function vendorDirectory(): string
+    /**
+     * The directory composer installed this host's packages into, from the registered loaders, never from the
+     * file that won the `ClassLoader` definition ({@see ComposerVendorDirectory}).
+     */
+    private static function vendorDirectory(?string $basePath = null): string
     {
-        return dirname((string) (new ReflectionClass(ClassLoader::class))->getFileName(), 2);
+        return ComposerVendorDirectory::resolve($basePath);
     }
 
     /** The root package's composer.json: the host application, or the package itself under its own tests. */
-    private static function rootComposerJson(): string
+    private static function rootComposerJson(?string $basePath = null): string
     {
-        return dirname(self::vendorDirectory()).'/composer.json';
+        return dirname(self::vendorDirectory($basePath)).'/composer.json';
     }
 
     /**
