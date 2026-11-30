@@ -64,6 +64,9 @@ class SplicewireClientGenerator implements Generator
     /** @var array<string, string> declared refusal component → spine FQN, for the generated `Exceptions/*` */
     private array $refusals = [];
 
+    /** @var array<string, string> enum component short-name → its backing primitive (`string`, `int`) */
+    private array $enumBacking = [];
+
     public function name(): string
     {
         return 'splicewire-client';
@@ -87,6 +90,12 @@ class SplicewireClientGenerator implements Generator
     {
         $this->options = $input['options'] ?? [];
         $this->refusals = [];
+        // A backed-enum property publishes as a `$ref` to an enum component (owner-review-20261112 93), so a ref's
+        // PHP type depends on what it names: an enum carries its backing scalar, anything else stays `array`.
+        $this->enumBacking = [];
+        foreach ($input['model']['enums'] ?? [] as $enum) {
+            $this->enumBacking[(string) $enum['name']] = (string) ($enum['backing'] ?? 'string');
+        }
         $namespace = (string) ($this->options['namespace'] ?? 'Splicewire\\Client');
         $hints = (array) ($this->options['requests'] ?? []);
 
@@ -1107,7 +1116,13 @@ class SplicewireClientGenerator implements Generator
                 'bool' => 'bool',
                 default => 'array',
             },
-            'list', 'map', 'ref', 'record' => 'array',
+            // A ref to an enum component is its backing scalar; a ref to a record (or anything unknown) is an array.
+            'ref' => match ($this->enumBacking[(string) ($inner['ref'] ?? '')] ?? null) {
+                'string' => 'string',
+                'int' => 'int',
+                default => 'array',
+            },
+            'list', 'map', 'record' => 'array',
             default => 'array',
         };
     }
