@@ -79,7 +79,10 @@ class SplicewireClientGeneratorEnumRefTest extends TestCase
 
     public function test_an_optional_enum_ref_is_its_nullable_scalar(): void
     {
-        $this->assertMatchesRegularExpression('/protected\s+\?string\s+\$jurisdiction\s*=\s*null\b/', $this->request());
+        $request = $this->request();
+
+        $this->assertMatchesRegularExpression('/protected\s+\?string\s+\$jurisdiction\s*=\s*null\b/', $request);
+        $this->assertMatchesRegularExpression('/@param\s+\?string\s+\$jurisdiction\b/', $request);
     }
 
     public function test_a_ref_to_an_object_component_stays_an_array(): void
