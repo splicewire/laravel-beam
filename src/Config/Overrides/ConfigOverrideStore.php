@@ -9,12 +9,15 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
+use LogicException;
 use Rushing\Versioning\Contracts\VersionStore;
 use Rushing\Versioning\Models\Version;
 use Schemastud\DataSchemas\Migration\AcceptanceGate;
 use Schemastud\DataSchemas\Overlay\JsonPathMutator;
+use Splicewire\Beam\Config\ConfigSectionRefusal;
 use Splicewire\Beam\Config\ConfigSectionRegistry;
 use Splicewire\Beam\Config\ConfigSectionSchema;
+use Splicewire\Beam\Config\Contracts\ChecksOverrides;
 use Splicewire\Beam\Config\JsonPointer;
 use Splicewire\Beam\Config\RegisteredConfigSection;
 use Splicewire\Beam\Enums\ConfigMerge;
@@ -43,6 +46,8 @@ use Throwable;
  *   {@see AcceptanceGate} a particle write uses. A tenant write is also refused, with the operator's reason, when an
  *   operator lock covers the pointer ({@see lock()}). Each op appends one {@see ConfigOverrideRevision}; the draft is
  *   saved as a new version and HEAD moves to it. A draft changes nothing the runtime applies.
+ * - A section that implements {@see ChecksOverrides} also refuses, with its own coded error under the pointer it names,
+ *   the candidate a draft save or a forward publish would produce (config-sections 34, {@see checkCandidate()}).
  * - {@see publish()} moves the published pin to HEAD. An operator publish moves the published-version counter, so every
  *   process re-applies on its next request, job or command; a tenant publish needs no counter, because the tenant tier
  *   is read afresh on every tenant hop.
@@ -351,6 +356,12 @@ class ConfigOverrideStore
                 throw ConfigOverrideRefusal::because('ops', "The draft for {$root} does not validate against its section schema.");
             }
 
+            // config-sections 34: the section's own cross-key check, on the candidate the gate just accepted. A refusal
+            // throws before any revision is created, so the transaction (and a lazily created scope row) rolls back.
+            if (is_subclass_of($registered->section, ChecksOverrides::class)) {
+                $this->checkCandidate($registered, $candidate, $schema);
+            }
+
             $revision = (int) $this->revisions()->where('section', $root)->max('revision');
 
             foreach ($pending as [$pointer, $op, $value, $secret]) {
@@ -377,16 +388,19 @@ class ConfigOverrideStore
         });
     }
 
-    /** Move the published pin to HEAD; a no-op when nothing is pending. */
+    /**
+     * Move the published pin to HEAD; a no-op when nothing is pending. A {@see ChecksOverrides} section re-checks the
+     * draft first (config-sections 34): a lower tier may have changed since the save, and a refusal leaves the pin.
+     */
     public function publish(string $root): ConfigOverrideScope
     {
-        $this->registered($root);
+        $registered = $this->registered($root);
         $this->guardTenantTarget();
         $this->propagationNotice = null;
 
         $moved = false;
 
-        $scope = DB::connection($this->connectionName())->transaction(function () use ($root, &$moved): ConfigOverrideScope {
+        $scope = DB::connection($this->connectionName())->transaction(function () use ($registered, $root, &$moved): ConfigOverrideScope {
             $scope = $this->lockedScope($root);
 
             if ($scope->head_version === null) {
@@ -394,6 +408,7 @@ class ConfigOverrideStore
             }
 
             if ($scope->published_version !== $scope->head_version) {
+                $this->checkDraft($registered, $root, $scope->draft ?? []);
                 $scope->published_version = $scope->head_version;
                 $scope->save();
                 $moved = true;
@@ -418,10 +433,14 @@ class ConfigOverrideStore
      * removed (config-sections 08: a Release rollback reverts the config pin to its previous value, which may be null).
      * Unlike {@see publish()} this does NOT touch the draft and does NOT mint a new version; it only moves the pin, so an
      * operator's in-flight draft survives. The published token re-derives from the pins on its next read.
+     *
+     * config-sections 34: a move to the HEAD version is a forward publish (a Release's config member), so a
+     * {@see ChecksOverrides} section re-checks it as {@see publish()} does, and a refusal propagates out of the caller's
+     * transaction. A move to an older version or to null is a rollback, never checked: recovery is not refusable.
      */
     public function publishVersion(string $root, ?string $version): ConfigOverrideScope
     {
-        $this->registered($root);
+        $registered = $this->registered($root);
         // Like publish()/saveDraft(): a tenant-tier pin move may only run against the tenant's OWN isolated store, inside
         // its tenant hop. A tenant Release publishes within the tenant's request, so this passes; an operator publish is
         // a no-op here.
@@ -430,12 +449,16 @@ class ConfigOverrideStore
 
         $moved = false;
 
-        $scope = DB::connection($this->connectionName())->transaction(function () use ($root, $version, &$moved): ConfigOverrideScope {
+        $scope = DB::connection($this->connectionName())->transaction(function () use ($registered, $root, $version, &$moved): ConfigOverrideScope {
             $scope = $this->lockedScope($root);
             if ($version !== null && $this->versions->version($scope, $version) === null) {
                 throw ConfigOverrideRefusal::because('version', "{$root} has no version {$version}.");
             }
             if ($scope->published_version !== $version) {
+                if ($version !== null && $version === (string) $scope->head_version) {
+                    $this->checkDraft($registered, $root, $scope->draft ?? []);
+                }
+
                 $scope->published_version = $version;
                 $scope->save();
                 $moved = true;
@@ -1375,6 +1398,77 @@ class ConfigOverrideStore
             : app(ConfigTenantOverlay::class)->central($root);
 
         return is_array($base) ? $base : [];
+    }
+
+    /**
+     * config-sections 34: re-check a saved draft as the candidate it publishes, for a {@see ChecksOverrides} section; a
+     * section without the contract resolves no schema and is not asked.
+     *
+     * @param  array<string, array<string, mixed>>  $draft
+     */
+    protected function checkDraft(RegisteredConfigSection $registered, string $root, array $draft): void
+    {
+        if (! is_subclass_of($registered->section, ChecksOverrides::class)) {
+            return;
+        }
+
+        $schema = $this->schemas()->for($registered->section);
+
+        $this->checkCandidate($registered, $this->governed($this->document($this->base($root), $draft, []), $schema), $schema);
+    }
+
+    /**
+     * Ask a {@see ChecksOverrides} section about a governed candidate at this store's tier, and throw its refusals
+     * ({@see ConfigOverrideRefusal::declared()}). A refusal that is not a {@see ConfigSectionRefusal}, or names a pointer
+     * the section does not declare, is the section's declaration bug, not a user refusal: a {@see LogicException}.
+     *
+     * @param  array<array-key, mixed>  $candidate
+     * @param  array<string, mixed>  $schema
+     */
+    protected function checkCandidate(RegisteredConfigSection $registered, array $candidate, array $schema): void
+    {
+        /** @var class-string<ChecksOverrides> $section */
+        $section = $registered->section;
+        $refusals = $section::checkOverride($candidate, $this->tier());
+
+        if ($refusals === []) {
+            return;
+        }
+
+        foreach ($refusals as $refusal) {
+            if (! $refusal instanceof ConfigSectionRefusal) {
+                throw new LogicException(sprintf('[%s]::checkOverride() returned %s; it returns a list of %s.', $section, get_debug_type($refusal), ConfigSectionRefusal::class));
+            }
+
+            if (! $this->declaresPointer($schema, $refusal->pointer)) {
+                throw new LogicException(sprintf('[%s]::checkOverride() refused [%s], a pointer the section does not declare.', $section, $refusal->pointer));
+            }
+        }
+
+        throw ConfigOverrideRefusal::declared(array_values($refusals));
+    }
+
+    /**
+     * Whether `$pointer` is an RFC 6901 pointer below the section root that names a key the section declares: for a
+     * record-shaped section, its first segment is a declared property; a map-shaped root names its own entries.
+     *
+     * @param  array<string, mixed>  $schema
+     */
+    private function declaresPointer(array $schema, string $pointer): bool
+    {
+        if (! str_starts_with($pointer, '/') || $pointer === '/') {
+            return false;
+        }
+
+        try {
+            JsonPointer::toJsonPath($pointer);
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
+        $properties = $schema['properties'] ?? null;
+
+        return ! is_array($properties) || $properties === [] || array_key_exists(JsonPointer::segments($pointer)[0] ?? '', $properties);
     }
 
     protected function lockedScope(string $root): ConfigOverrideScope
