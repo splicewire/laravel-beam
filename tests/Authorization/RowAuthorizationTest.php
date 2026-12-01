@@ -9,8 +9,11 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
+use Rushing\PermissionCascade\Concerns\HasUserId;
 use Rushing\PermissionCascade\Facades\PermissionNamer;
 use Rushing\PermissionCascade\Policies\ConfiguredModelPolicy;
+use Splicewire\Beam\Authorization\ActorPort;
+use Splicewire\Beam\Authorization\GuardActorAdapter;
 use Splicewire\Beam\Authorization\RowAuthorization;
 use Splicewire\Beam\Tests\TestCase;
 
@@ -33,11 +36,12 @@ class RowAuthorizationTest extends TestCase
         Schema::create('row_auth_widgets', function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->string('label');
+            $table->unsignedBigInteger('user_id');
             $table->timestamps();
         });
 
-        foreach (['alpha', 'beta', 'gamma'] as $label) {
-            RowAuthTestWidget::query()->create(['label' => $label]);
+        foreach (['alpha' => 10, 'beta' => 10, 'gamma' => 20] as $label => $userId) {
+            RowAuthTestWidget::query()->create(['label' => $label, 'user_id' => $userId]);
         }
     }
 
@@ -54,6 +58,14 @@ class RowAuthorizationTest extends TestCase
     private function scoped(): Builder
     {
         return RowAuthorization::apply(RowAuthTestWidget::query(), RowAuthTestWidget::class);
+    }
+
+    private function user(int $id): User
+    {
+        $user = new User;
+        $user->forceFill(['id' => $id]);
+
+        return $user;
     }
 
     public function test_ruling_1_fails_closed_when_no_policy_is_bound(): void
@@ -73,6 +85,53 @@ class RowAuthorizationTest extends TestCase
         $this->actingAs(new User);
 
         $this->assertSame(0, $this->scoped()->count());
+    }
+
+    public function test_row_scope_follows_the_actor_port_when_the_guard_has_a_different_user(): void
+    {
+        $this->bindCascadePolicy();
+        $member = $this->user(10);
+        $ambient = $this->user(20);
+        $this->actingAs($ambient);
+        $this->app->instance(ActorPort::class, new RowAuthTestFixedActorPort($member));
+        Gate::define(PermissionNamer::assemble(RowAuthTestWidget::class, 'own', 'view'), fn (User $user): bool => $user->id === 10);
+
+        $this->assertSame(2, RowAuthTestWidget::query()->where('user_id', 10)->count(), 'the declared actor has two rows');
+        $this->assertSame(1, RowAuthTestWidget::query()->where('user_id', 20)->count(), 'the ambient user has a distinguishable row');
+        $this->assertSame(['alpha', 'beta'], $this->scoped()->orderBy('label')->pluck('label')->all());
+    }
+
+    public function test_a_null_actor_still_fails_closed_when_the_guard_user_is_authorized(): void
+    {
+        $this->bindCascadePolicy();
+        $this->actingAs($this->user(10));
+        $this->app->instance(ActorPort::class, new RowAuthTestFixedActorPort(null));
+        Gate::define(PermissionNamer::assemble(RowAuthTestWidget::class, 'view'), fn (): bool => true);
+
+        $this->assertSame(0, $this->scoped()->count());
+    }
+
+    public function test_a_non_authenticatable_actor_still_fails_closed_when_the_guard_user_is_authorized(): void
+    {
+        $this->bindCascadePolicy();
+        $this->actingAs($this->user(10));
+        $this->app->instance(ActorPort::class, new RowAuthTestFixedActorPort(new \stdClass));
+        Gate::define(PermissionNamer::assemble(RowAuthTestWidget::class, 'view'), fn (): bool => true);
+
+        $this->assertSame(0, $this->scoped()->count());
+    }
+
+    public function test_the_default_guard_actor_adapter_keeps_http_row_scoping(): void
+    {
+        $this->bindCascadePolicy();
+        $ambient = $this->user(20);
+        $this->actingAs($ambient);
+        Gate::define(PermissionNamer::assemble(RowAuthTestWidget::class, 'own', 'view'), fn (User $user): bool => $user->id === 20);
+
+        $actorPort = $this->app->make(ActorPort::class);
+        $this->assertInstanceOf(GuardActorAdapter::class, $actorPort);
+        $this->assertSame($ambient, $actorPort->actor());
+        $this->assertSame(['gamma'], $this->scoped()->pluck('label')->all());
     }
 
     public function test_an_actor_holding_no_token_sees_nothing_against_a_real_cascade_policy(): void
@@ -130,11 +189,22 @@ class RowAuthorizationTest extends TestCase
 
 class RowAuthTestWidget extends Model
 {
+    use HasUserId;
     use HasUuids;
 
     protected $table = 'row_auth_widgets';
 
     protected $guarded = [];
+}
+
+class RowAuthTestFixedActorPort implements ActorPort
+{
+    public function __construct(private mixed $actor) {}
+
+    public function actor(): mixed
+    {
+        return $this->actor;
+    }
 }
 
 /** Has the method, is not a cascade policy — the exact shape a duck-type admits. */

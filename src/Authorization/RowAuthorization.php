@@ -3,7 +3,6 @@
 namespace Splicewire\Beam\Authorization;
 
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Rushing\PermissionCascade\Policies\BaseModelPolicy;
 
@@ -82,7 +81,7 @@ class RowAuthorization
             return $query->whereRaw('1 = 0');
         }
 
-        return $policy->scopeForUser($query, Auth::user());
+        return $policy->scopeForUser($query, AuthenticatedActor::from(app(ActorPort::class)));
     }
 
     /**
