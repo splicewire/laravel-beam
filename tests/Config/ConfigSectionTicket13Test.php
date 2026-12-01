@@ -3,7 +3,9 @@
 namespace Splicewire\Beam\Tests\Config;
 
 use Rushing\Doctor\DoctorStatus;
+use Schemastud\DataSchemas\Attributes\Description;
 use Schemastud\DataSchemas\Attributes\MapValues;
+use Schemastud\DataSchemas\Attributes\Title;
 use Schemastud\DataSchemas\Migration\AcceptanceGate;
 use Splicewire\Beam\Config\Attributes\ConfigKey;
 use Splicewire\Beam\Config\Attributes\ConfigRoot;
@@ -16,6 +18,7 @@ use Splicewire\Beam\Config\Generator\ConfigSectionInferenceError;
 use Splicewire\Beam\Config\Generator\ConfigSectionInferrer;
 use Splicewire\Beam\Doctor\ConfigSectionCoverageAudit;
 use Splicewire\Beam\Doctor\Support\ConfigRootCensus;
+use Splicewire\Beam\Tests\Fixtures\Config\Cs13GateSection;
 use Splicewire\Beam\Tests\Fixtures\Config\Ticket13MapNameSection;
 use Splicewire\Beam\Tests\Fixtures\Config\Ticket13SnakeSection;
 use Splicewire\Beam\Tests\TestCase;
@@ -31,8 +34,12 @@ use Splicewire\Beam\Tests\TestCase;
  *   wire-keyed config agrees.
  * - **Part 4** (Option B) — a nullable or defaulted key is pruned from `required`, and an empty `#[MapValues]` map
  *   validates through the `anyOf` that admits `[]` beside the object.
- * - **Part 3** (report-only under clamp (a)) — the config-root census classifies each root's owner family and lists
- *   only the roots unowned by design; the audit's ownership finding never fails.
+ * - **Part 3** — the config-root census classifies each root's owner family and lists the roots unowned by design.
+ *
+ * And the **Contract step**, which makes the census the gate's skip-set (root 78a46792): the census preconditions 1–4
+ * (an exactly spelled `config/` tree, a refused broken `installed.json`, the production population by name, and a
+ * package file mapped to its declared root), the third-party exemption of a host-declared root, G1 (a gated root's
+ * defect fails) and G2 (an undeclared beam root warns). The doctor tier itself is ConfigSectionDoctorGateTest.
  */
 class ConfigSectionTicket13Test extends TestCase
 {
@@ -235,7 +242,7 @@ class ConfigSectionTicket13Test extends TestCase
         return (new ConfigSectionSchema($generator))->for($section);
     }
 
-    // ---- Part 3: the census classifies and lists, report-only -----------------------------------------------------
+    // ---- Part 3: the census classifies and lists --------------------------------------------------------------------
 
     public function test_part3_the_census_classifies_families_from_requires_and_lists_only_unowned_by_design(): void
     {
@@ -346,28 +353,304 @@ class ConfigSectionTicket13Test extends TestCase
         }
     }
 
-    public function test_part3_the_ownership_finding_is_report_only(): void
+    // ---- The Contract step: the census as the gate's skip-set ------------------------------------------------------
+
+    /** @var list<string> fixture trees a test made, removed in tearDown */
+    private array $trees = [];
+
+    protected function tearDown(): void
     {
+        foreach ($this->trees as $tree) {
+            if (! is_dir($tree)) {
+                continue;
+            }
+
+            $entries = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($tree, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
+
+            foreach ($entries as $entry) {
+                /** @var \SplFileInfo $entry */
+                $entry->isDir() && ! $entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
+            }
+
+            rmdir($tree);
+        }
+
+        $this->trees = [];
+
+        parent::tearDown();
+    }
+
+    /**
+     * A fixture install: each package's tree under a fresh temp dir, with the files it names.
+     *
+     * @param  list<array{0: string, 1: list<string>, 2?: list<string>, 3?: bool}>  $packages  name, files relative to
+     *         the package (`config/x.php`), requires, isRoot
+     * @return array{0: list<array{name: string, path: string, requires: list<string>, isRoot: bool}>, 1: string}  the
+     *         installed entries, and the temp dir
+     */
+    private function install(array $packages): array
+    {
+        $base = sys_get_temp_dir().'/cs13ct-'.bin2hex(random_bytes(5));
+        mkdir($base);
+        $this->trees[] = $base;
+        $installed = [];
+
+        foreach ($packages as $package) {
+            [$name, $files] = $package;
+            $path = $base.'/'.str_replace('/', '_', $name);
+            @mkdir($path, 0777, true);
+
+            foreach ($files as $relative) {
+                @mkdir(dirname($path.'/'.$relative), 0777, true);
+                file_put_contents($path.'/'.$relative, '<?php return [];');
+            }
+
+            $installed[] = ['name' => $name, 'path' => (string) realpath($path), 'requires' => $package[2] ?? [], 'isRoot' => $package[3] ?? false];
+        }
+
+        return [$installed, $base];
+    }
+
+    /** The coverage audit over a given census, through its census seam. */
+    private function auditOver(ConfigSectionRegistry $registry, \Closure $census): ConfigSectionCoverageAudit
+    {
+        return new class($registry, $census) extends ConfigSectionCoverageAudit
+        {
+            public function __construct(ConfigSectionRegistry $sections, private \Closure $make)
+            {
+                parent::__construct($sections);
+            }
+
+            protected function census(): ConfigRootCensus
+            {
+                return ($this->make)($this->sections);
+            }
+        };
+    }
+
+    /**
+     * @param  list<\Rushing\Doctor\Finding>  $findings
+     * @return list<\Rushing\Doctor\Finding>
+     */
+    private function about(array $findings, string $needle): array
+    {
+        return array_values(array_filter($findings, static fn ($f): bool => str_contains($f->detail, $needle)));
+    }
+
+    public function test_precondition_1_a_config_dir_spelled_otherwise_is_not_a_config_tree(): void
+    {
+        // symfony/http-kernel ships `Config/FileLocator.php`, a class. On a case-insensitive filesystem is_dir('config')
+        // finds it, and the census once held the junk root `FileLocator`.
+        [$installed] = $this->install([
+            ['symfony/http-kernel', ['Config/FileLocator.php']],
+            ['acme/config-real', ['config/acme.php']],
+        ]);
+
+        $roots = (new ConfigRootCensus(new ConfigSectionRegistry, $installed))->roots();
+
+        $this->assertArrayNotHasKey('FileLocator', $roots);
+        $this->assertSame(['acme'], array_keys($roots), 'only the tree spelled exactly config/ is read');
+    }
+
+    public function test_precondition_2_a_missing_malformed_or_misshapen_installed_json_throws(): void
+    {
+        [, $base] = $this->install([]);
+        $cases = [
+            'missing' => [null, \RuntimeException::class, 'not found'],
+            'not JSON' => ['{"packages": [', \JsonException::class, null],
+            'no packages list' => ['{"packages": {"a": {"name": "x/y"}}}', \RuntimeException::class, 'no packages list'],
+            'a Composer 1 bare list' => ['[{"name": "x/y"}]', \RuntimeException::class, 'no packages list'],
+            'a package without a name' => ['{"packages": [{"install-path": "../x/y"}]}', \RuntimeException::class, 'package #0 has no name'],
+        ];
+
+        foreach ($cases as $case => [$contents, $exception, $message]) {
+            $file = $base.'/'.str_replace(' ', '-', $case).'.json';
+
+            if ($contents !== null) {
+                file_put_contents($file, $contents);
+            }
+
+            try {
+                (new ConfigRootCensus(new ConfigSectionRegistry, null, $file))->roots();
+                $this->fail("{$case}: the census read a broken installed.json without throwing");
+            } catch (\Throwable $e) {
+                $this->assertInstanceOf($exception, $e, $case);
+
+                if ($message !== null) {
+                    $this->assertStringContainsString($message, $e->getMessage(), $case);
+                }
+            }
+        }
+
+        // A well-formed file still reads: a metapackage (no install path) is skipped, not refused.
+        file_put_contents($base.'/good.json', '{"packages": [{"name": "x/meta", "type": "metapackage"}]}');
+        $this->assertIsArray((new ConfigRootCensus(new ConfigSectionRegistry, null, $base.'/good.json'))->roots());
+    }
+
+    public function test_precondition_2_a_census_over_a_broken_installed_json_reports_warn_and_exempts_nothing(): void
+    {
+        [, $base] = $this->install([]);
+        file_put_contents($base.'/installed.json', '{"packages": "nope"}');
+
+        // A third-party-owned section with an uncovered key: exempt under a census, but there is no census.
         $registry = new ConfigSectionRegistry;
-        $registry->section(Ticket13SnakeSection::class, owner: 'splicewire/laravel-beam');
+        $registry->section(Cs13GateSection::class, owner: 'acme/widgets');
+        config()->set('cs13.gate', ['enabled' => true, 'label' => 'x', 'planted' => 1]);
 
-        $findings = (new ConfigSectionCoverageAudit($registry))->run();
+        $findings = $this->auditOver($registry, static fn ($sections) => new ConfigRootCensus($sections, null, $base.'/installed.json'))->run();
 
-        // Exactly one ownership finding, and it is a pass. The audit introduces no fail (clamp (a): report-only).
-        $ownership = array_values(array_filter($findings, static fn ($f): bool => str_contains($f->detail, 'ownership')));
-        $this->assertCount(1, $ownership);
-        $this->assertSame(DoctorStatus::Pass, $ownership[0]->status);
-        $this->assertStringContainsString('report-only', $ownership[0]->detail);
+        $census = $this->about($findings, 'ownership census not taken');
+        $this->assertCount(1, $census);
+        $this->assertSame(DoctorStatus::Warn, $census[0]->status);
+        $this->assertStringContainsString('no packages list', $census[0]->detail);
+
+        $planted = $this->about($findings, '/planted');
+        $this->assertCount(1, $planted);
+        $this->assertSame(DoctorStatus::Fail, $planted[0]->status, 'with no census, nothing is known exempt');
+    }
+
+    public function test_precondition_4_a_registered_package_file_maps_to_its_declared_root_not_its_path(): void
+    {
+        // market-packages ships config/beam/market-packages.php and merges it under beam.market_packages.
+        [$installed, $base] = $this->install([
+            ['splicewire/laravel-beam', []],
+            ['splicewire/laravel-market-packages', ['config/beam/market-packages.php'], ['splicewire/laravel-beam']],
+        ]);
+
+        $registry = new ConfigSectionRegistry;
+        $registry->section(Ticket13UnderscoreRootSection::class, owner: 'splicewire/laravel-market-packages', packageFile: $base.'/splicewire_laravel-market-packages/config/beam/market-packages.php');
+
+        $census = new ConfigRootCensus($registry, $installed);
+        $roots = $census->roots();
+
+        $this->assertArrayHasKey('beam.market_packages', $roots);
+        $this->assertTrue($roots['beam.market_packages']['declared']);
+        $this->assertArrayNotHasKey('beam.market-packages', $roots, 'the file path is not a second, undeclarable root');
+        $this->assertSame([], $census->undeclaredOnLadder());
+
+        // Unregistered, the same file is still censused by its path, so the gap stays visible.
+        $this->assertArrayHasKey('beam.market-packages', (new ConfigRootCensus(new ConfigSectionRegistry, $installed))->undeclaredOnLadder());
+    }
+
+    public function test_precondition_3_the_production_population_names_host_beam_free_and_third_party_roots(): void
+    {
+        // The suite's own install (beam is the root package, so its config/ tree is host). The named roots are the ones
+        // beam's lock ships; a lock change that drops one is a fixture change here, not a census bug.
+        $roots = (new ConfigRootCensus(new ConfigSectionRegistry))->roots();
+
+        $expect = [
+            'webhooks' => ['host', 'host'],
+            'beam.core' => ['host', 'host'],
+            'mail' => ['laravel/framework', 'host'],
+            'surgeon' => ['rushing/laravel-surgeon', 'beam-free'],
+            'data-schemas' => ['schemastud/laravel-data-schemas', 'beam-free'],
+            'data' => ['spatie/laravel-data', 'third-party'],
+            'permission' => ['spatie/laravel-permission', 'third-party'],
+        ];
+
+        foreach ($expect as $root => [$owner, $family]) {
+            $this->assertArrayHasKey($root, $roots, "{$root} is censused from the production read");
+            $this->assertSame($owner, $roots[$root]['owner'], "{$root} owner");
+            $this->assertSame($family, $roots[$root]['family'], "{$root} family");
+            $this->assertSame('config-tree', $roots[$root]['source'], "{$root} source");
+        }
+
+        $this->assertArrayNotHasKey('FileLocator', $roots, 'symfony Config/ class dir is not a config tree (precondition 1)');
+    }
+
+    public function test_a_host_declared_root_that_a_third_party_package_ships_is_exempt_and_reported_as_info(): void
+    {
+        // The flagship declares media-library (owner host), but spatie ships the file (root 6434c895).
+        [$installed] = $this->install([
+            ['spatie/laravel-medialibrary', ['config/media-library.php'], ['illuminate/support']],
+            ['the/host-app', ['config/custom.php'], [], true],
+        ]);
+
+        $registry = new ConfigSectionRegistry;
+        $registry->section(Ticket13MediaSection::class, owner: 'host');
+        config()->set('media-library', ['disk_name' => 'public', 'planted' => 1]);
+
+        $census = new ConfigRootCensus($registry, $installed);
+        $entry = $census->roots()['media-library'];
+
+        $this->assertSame('host', $entry['family']);
+        $this->assertSame('spatie/laravel-medialibrary', $entry['shippedBy']);
+        $this->assertSame('third-party', $entry['shippedFamily']);
+        $this->assertTrue(ConfigRootCensus::exempt($entry));
+
+        $findings = $this->auditOver($registry, static fn ($sections) => new ConfigRootCensus($sections, $installed))->run();
+        $planted = $this->about($findings, 'media-library: 1 key(s)');
+
+        $this->assertCount(1, $planted);
+        $this->assertSame(DoctorStatus::Pass, $planted[0]->status);
+        $this->assertStringStartsWith('info, exempt from the gate (third-party root): ', $planted[0]->detail);
+        $this->assertStringContainsString('Declared but exempt from the gate: media-library (package host, family host, by registry, shipped by spatie/laravel-medialibrary)', implode("\n", array_map(static fn ($f) => $f->detail, $findings)));
+
+        // The host alone shipping it does not exempt it: the same declaration is gated.
+        [$hostOnly] = $this->install([['the/host-app', ['config/media-library.php'], [], true]]);
+        $gated = $this->about($this->auditOver($registry, static fn ($sections) => new ConfigRootCensus($sections, $hostOnly))->run(), 'media-library: 1 key(s)');
+
+        $this->assertCount(1, $gated);
+        $this->assertSame(DoctorStatus::Fail, $gated[0]->status);
+    }
+
+    public function test_g1_a_gated_root_with_an_uncovered_key_or_a_draft_fails(): void
+    {
+        [$installed] = $this->install([['splicewire/laravel-beam', []]]);
+
+        $registry = new ConfigSectionRegistry;
+        $registry->section(Cs13GateSection::class, owner: 'splicewire/laravel-beam');
+        $registry->section(Ticket13UnderscoreRootSection::class, owner: 'splicewire/laravel-beam');
+        config()->set('cs13.gate', ['enabled' => true, 'label' => 'x', 'planted' => 1]);
+        config()->set('beam.market_packages', ['enabled' => true]);
+
+        $findings = $this->auditOver($registry, static fn ($sections) => new ConfigRootCensus($sections, $installed))->run();
+
+        $uncovered = $this->about($findings, 'cs13.gate: 1 key(s) in config() are covered by no section key');
+        $this->assertCount(1, $uncovered);
+        $this->assertSame(DoctorStatus::Fail, $uncovered[0]->status);
+
+        $drafts = $this->about($findings, 'beam.market_packages: 1 key(s) have no description');
+        $this->assertCount(1, $drafts);
+        $this->assertSame(DoctorStatus::Fail, $drafts[0]->status);
+    }
+
+    public function test_g2_an_undeclared_beam_root_reports_warn_and_never_fails(): void
+    {
+        [$installed] = $this->install([
+            ['splicewire/laravel-beam', ['config/beam/undeclared.php']],
+            ['splicewire/laravel-beam-sitemap', ['config/sitemap.php'], ['illuminate/support']],
+            ['spatie/laravel-data', ['config/data.php']],
+        ]);
+
+        $registry = new ConfigSectionRegistry;
+        $registry->section(Cs13GateSection::class, owner: 'splicewire/laravel-beam');
+        config()->set('cs13.gate', ['enabled' => true, 'label' => 'x']);
+
+        $findings = $this->auditOver($registry, static fn ($sections) => new ConfigRootCensus($sections, $installed))->run();
+
+        $undeclared = $this->about($findings, 'beam-ladder root(s) have no Config Section yet');
+        $this->assertCount(1, $undeclared);
+        $this->assertSame(ConfigSectionCoverageAudit::UNDECLARED, $undeclared[0]->status);
+        $this->assertSame(DoctorStatus::Warn, $undeclared[0]->status);
+        $this->assertStringContainsString('1 beam-ladder root(s)', $undeclared[0]->detail);
+        $this->assertStringContainsString('beam.undeclared (package splicewire/laravel-beam, family beam, by config-tree)', $undeclared[0]->detail);
+
+        $info = $this->about($findings, 'Config root ownership (info)');
+        $this->assertCount(1, $info);
+        $this->assertSame(DoctorStatus::Pass, $info[0]->status);
+        $this->assertStringContainsString('sitemap (package splicewire/laravel-beam-sitemap, family beam-free', $info[0]->detail);
+        $this->assertStringContainsString('data (package spatie/laravel-data, family third-party', $info[0]->detail);
 
         foreach ($findings as $finding) {
-            $this->assertNotSame(DoctorStatus::Fail, $finding->status, 'the coverage audit stays report-only on core');
+            $this->assertNotSame(DoctorStatus::Fail, $finding->status, $finding->detail);
         }
     }
 
     public function test_part3_a_census_that_cannot_be_taken_reports_warn_not_pass(): void
     {
         // LANE-B-2370 MEDIUM: a census that throws during discovery or classification is INDETERMINATE, not a pass —
-        // a status-based consumer or a future gate must not read it as a valid empty skip-set.
+        // a status-based consumer or the gate must not read it as a valid empty skip-set.
         $registry = new ConfigSectionRegistry;
 
         $audit = new class($registry) extends ConfigSectionCoverageAudit
@@ -429,5 +712,26 @@ class Ticket13RequiredInlineRecordSection extends ConfigSection
         public bool $enabled,
         #[ConfigKey]
         public Ticket13InlineRecordData $record,
+    ) {}
+}
+
+/** precondition 4: a runtime root spelled with an underscore, over a file whose path spells it with a dash. */
+#[ConfigRoot(root: 'beam.market_packages', title: 'Market packages')]
+class Ticket13UnderscoreRootSection extends ConfigSection
+{
+    public function __construct(
+        #[ConfigKey]
+        public bool $enabled = true,
+    ) {}
+}
+
+/** The flagship's host-declared root over a file spatie ships. */
+#[ConfigRoot(root: 'media-library', title: 'Media library', description: 'Where media is stored.')]
+class Ticket13MediaSection extends ConfigSection
+{
+    public function __construct(
+        #[Title('Disk'), Description('The disk media is stored on.')]
+        #[ConfigKey]
+        public string $disk_name = 'public',
     ) {}
 }

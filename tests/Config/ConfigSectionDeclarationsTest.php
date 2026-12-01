@@ -99,11 +99,12 @@ class ConfigSectionDeclarationsTest extends TestCase
         $this->assertSame(['/creds' => [ConfigSectionDeclarations::KIND_SECRET_UNREACHED]], $this->kinds(DeclInheritedSecretSection::class));
     }
 
-    public function test_the_section_coverage_audit_fails_a_secret_in_a_list_and_warns_the_rest(): void
+    public function test_the_section_coverage_audit_fails_every_declaration_finding_on_a_gated_root(): void
     {
+        // Ticket 13's gate: on a gated (beam-owned) root every declaration finding fails; the secret in a list always did.
         config(['qa.decl' => ['vault' => ['token' => null, 'label' => null], 'relays' => [], 'api_key' => null, 'closed_key' => null, 'opened_key' => null]]);
         $this->app->instance(ConfigSectionRegistry::class, new ConfigSectionRegistry);
-        app(ConfigSectionRegistry::class)->section(DeclarationsSection::class, owner: 'qa/fixture');
+        app(ConfigSectionRegistry::class)->section(DeclarationsSection::class, owner: 'splicewire/laravel-beam');
 
         $findings = array_values(array_filter(
             app(ConfigSectionCoverageAudit::class)->run(),
@@ -115,8 +116,28 @@ class ConfigSectionDeclarationsTest extends TestCase
             $by[$finding->status->name][] = $finding->detail;
         }
 
-        $this->assertCount(1, $by[DoctorStatus::Fail->name] ?? [], implode("\n", $by[DoctorStatus::Fail->name] ?? []));
-        $this->assertStringContainsString('qa.decl: /relays/#/password is a secret inside a list', $by[DoctorStatus::Fail->name][0]);
-        $this->assertCount(3, $by[DoctorStatus::Warn->name] ?? [], implode("\n", $by[DoctorStatus::Warn->name] ?? []));
+        $this->assertCount(4, $by[DoctorStatus::Fail->name] ?? [], implode("\n", $by[DoctorStatus::Fail->name] ?? []));
+        $this->assertStringContainsString('qa.decl: /relays/#/password is a secret inside a list', implode("\n", $by[DoctorStatus::Fail->name]));
+        $this->assertSame([], $by[DoctorStatus::Warn->name] ?? []);
+    }
+
+    public function test_on_an_exempt_root_the_same_declaration_findings_are_info(): void
+    {
+        // A third-party owner is exempt from the gate: the findings stay visible, as info, and none blocks.
+        config(['qa.decl' => ['vault' => ['token' => null, 'label' => null], 'relays' => [], 'api_key' => null, 'closed_key' => null, 'opened_key' => null]]);
+        $this->app->instance(ConfigSectionRegistry::class, new ConfigSectionRegistry);
+        app(ConfigSectionRegistry::class)->section(DeclarationsSection::class, owner: 'qa/fixture');
+
+        $findings = array_values(array_filter(
+            app(ConfigSectionCoverageAudit::class)->run(),
+            fn (Finding $finding): bool => str_contains($finding->detail, 'qa.decl: /'),
+        ));
+
+        $this->assertCount(4, $findings);
+
+        foreach ($findings as $finding) {
+            $this->assertSame(DoctorStatus::Pass, $finding->status, $finding->detail);
+            $this->assertStringStartsWith('info, exempt from the gate (third-party root): qa.decl: /', $finding->detail);
+        }
     }
 }

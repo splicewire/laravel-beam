@@ -5,6 +5,8 @@ namespace Splicewire\Beam\Doctor\Support;
 use Composer\InstalledVersions;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
+use JsonException;
+use RuntimeException;
 use Splicewire\Beam\Config\ConfigSectionRegistry;
 use Splicewire\Beam\Install\ComposerVendorDirectory;
 
@@ -32,11 +34,26 @@ use Splicewire\Beam\Install\ComposerVendorDirectory;
  * requires reach `splicewire/laravel-beam` (transitively), and beam itself, are `beam`; a family-vendor package that
  * does NOT require beam is `beam-free` (it ships config but does not sit on the beam ladder — the sitemap/mdx/provision
  * shape); any other vendor is `third-party`. A root whose family is `beam-free` or `third-party` and that no section
- * declares is **unowned by design**: ticket 13's coverage gate must pass it, never fail it. This census only classifies
- * and lists; it gates nothing (clamp (a)).
+ * declares is **unowned by design**: ticket 13's coverage gate must pass it, never fail it.
+ *
+ * **What the gate reads from here** (ticket 13's Contract step, root 78a46792). The census still gates nothing itself;
+ * {@see \Splicewire\Beam\Doctor\ConfigSectionCoverageAudit} asks it two questions:
+ *
+ * - {@see self::exempt()}: is a declared root outside the gate? A root whose family is exempt is, and so is a root a
+ *   section declares over a file an exempt package ships (`shippedFamily`): the flagship declares `media-library`, but
+ *   spatie ships it, so it is reported as info, not gated (root 6434c895).
+ * - {@see self::undeclaredOnLadder()}: which beam-ladder roots have no section yet? The audit reports them; it does not
+ *   fail on them while migrate is unfinished.
+ *
+ * **A file name is not the root.** A provider may merge `config/beam/market-packages.php` under `beam.market_packages`.
+ * Probe 2 therefore maps a tree file that is a registered section's package file onto that section's root, rather than
+ * deriving a second, never-declarable root from the path.
  */
 class ConfigRootCensus
 {
+    /** Families a Config Section is not expected of: undeclared, they are unowned by design; declared, the gate skips them. */
+    public const EXEMPT_FAMILIES = ['beam-free', 'third-party'];
+
     /** The core package whose (transitive) requirers sit on the beam config ladder. */
     private const BEAM = 'splicewire/laravel-beam';
 
@@ -64,23 +81,28 @@ class ConfigRootCensus
     /**
      * @param  list<array{name: string, path: string, requires?: list<string>, isRoot?: bool}>|null  $installed  null
      *         reads the production install ({@see self::readInstalled()}); a test passes fixture entries.
+     * @param  string|null  $installedFile  the `installed.json` the production read parses; null resolves the running
+     *         install's. A test passes a fixture file to drive the production read's refusals.
      */
     public function __construct(
         private ConfigSectionRegistry $registry,
         ?array $installed = null,
+        private ?string $installedFile = null,
     ) {
         $this->installed = $installed;
     }
 
     /**
      * Every census root, keyed by root, each carrying its owner, the probe that decided the owner, the owner's family,
-     * and whether a section declares it. Sorted by root.
+     * whether a section declares it, and the first OTHER package whose config/ tree ships it (`shippedBy`, with its
+     * family; null when only the owner ships it). Sorted by root.
      *
-     * @return array<string, array{root: string, owner: string, source: string, family: string, declared: bool}>
+     * @return array<string, array{root: string, owner: string, source: string, family: string, declared: bool, shippedBy: ?string, shippedFamily: ?string}>
      */
     public function roots(): array
     {
         $census = [];
+        $byPackageFile = [];
 
         // Probe 1 — the registrations. Authoritative for a declared root: the registry carries the owner.
         foreach ($this->registry->all() as $registered) {
@@ -91,18 +113,35 @@ class ConfigRootCensus
                 'source' => 'registry',
                 'family' => $this->familyOf($owner),
                 'declared' => true,
+                'shippedBy' => null,
+                'shippedFamily' => null,
             ];
+
+            $file = $registered->packageFile !== null ? realpath($registered->packageFile) : false;
+
+            if ($file !== false) {
+                $byPackageFile[$file] = $registered->root();
+            }
         }
 
         // Probe 2 — the config/ file tree of every installed package, then the host root LAST (so a root a vendor
         // package ships is attributed to that vendor, and only a root the host alone holds is attributed to host). A
-        // root a registration already owns stays as probe 1 decided; a root only a tree found is owned by the package
-        // whose tree holds it, and no section declares it yet.
+        // tree file that a section registered as its package file is that section's root, whatever its path spells. A
+        // root a registration already owns stays as probe 1 decided, noting the first other package that ships it; a
+        // root only a tree found is owned by the package whose tree holds it, and no section declares it yet.
         foreach ($this->installed() as $entry) {
-            $owner = ($entry['isRoot'] ?? false) ? 'host' : $entry['name'];
+            $isRoot = $entry['isRoot'] ?? false;
+            $owner = $isRoot ? 'host' : $entry['name'];
 
-            foreach (self::rootsInTree($entry['path']) as $configRoot) {
+            foreach (self::rootsInTree($entry['path']) as $treeRoot => $file) {
+                $configRoot = $byPackageFile[$file] ?? $treeRoot;
+
                 if (isset($census[$configRoot])) {
+                    if (! $isRoot && $census[$configRoot]['shippedBy'] === null && $census[$configRoot]['owner'] !== $owner) {
+                        $census[$configRoot]['shippedBy'] = $owner;
+                        $census[$configRoot]['shippedFamily'] = $this->familyOf($owner);
+                    }
+
                     continue;
                 }
 
@@ -112,6 +151,8 @@ class ConfigRootCensus
                     'source' => 'config-tree',
                     'family' => $this->familyOf($owner),
                     'declared' => false,
+                    'shippedBy' => null,
+                    'shippedFamily' => null,
                 ];
             }
         }
@@ -125,14 +166,38 @@ class ConfigRootCensus
      * The census roots that are unowned by design: no section declares them, and their owner's family is one a Config
      * Section is not expected of (`beam-free` or `third-party`). Ticket 13's gate passes these; here they are listed.
      *
-     * @return array<string, array{root: string, owner: string, source: string, family: string, declared: bool}>
+     * @return array<string, array{root: string, owner: string, source: string, family: string, declared: bool, shippedBy: ?string, shippedFamily: ?string}>
      */
     public function unownedByDesign(): array
     {
         return array_filter(
             $this->roots(),
-            static fn (array $entry): bool => ! $entry['declared'] && in_array($entry['family'], ['beam-free', 'third-party'], true),
+            static fn (array $entry): bool => ! $entry['declared'] && in_array($entry['family'], self::EXEMPT_FAMILIES, true),
         );
+    }
+
+    /**
+     * The beam-ladder roots no section declares yet: the migrate work still owed. The gate reports these and does not
+     * fail on them (root 78a46792).
+     *
+     * @return array<string, array{root: string, owner: string, source: string, family: string, declared: bool, shippedBy: ?string, shippedFamily: ?string}>
+     */
+    public function undeclaredOnLadder(): array
+    {
+        return array_filter($this->roots(), static fn (array $entry): bool => ! $entry['declared'] && $entry['family'] === 'beam');
+    }
+
+    /**
+     * Whether a census root sits outside the gate: its owner's family is exempt, or an exempt package ships the file a
+     * section declares over (the flagship's `media-library`, which spatie ships; root 6434c895). Everything else a
+     * section declares is gated.
+     *
+     * @param  array{family: string, shippedFamily?: ?string}  $entry
+     */
+    public static function exempt(array $entry): bool
+    {
+        return in_array($entry['family'], self::EXEMPT_FAMILIES, true)
+            || in_array($entry['shippedFamily'] ?? null, self::EXEMPT_FAMILIES, true);
     }
 
     /**
@@ -210,7 +275,7 @@ class ConfigRootCensus
      */
     private function installed(): array
     {
-        return $this->installed ??= self::readInstalled();
+        return $this->installed ??= self::readInstalled($this->installedFile);
     }
 
     /**
@@ -220,42 +285,66 @@ class ConfigRootCensus
      * same read serves a host install and a package checkout; its `require` map is the authoritative source for the
      * beam ladder (the runtime {@see InstalledVersions} API does not expose requires).
      *
+     * **A missing, malformed or mis-shaped file throws** (ticket 13 precondition 2). The census is the gate's skip-set,
+     * so a partial read would pass roots it never saw; the audit reports a census that throws as Warn instead.
+     *
      * @return list<array{name: string, path: string, requires: list<string>, isRoot: bool}>
+     *
+     * @throws RuntimeException when the file is missing or unreadable, or is not Composer 2's `{packages: [...]}` shape
+     * @throws JsonException when the file is not JSON
      */
-    private static function readInstalled(): array
+    private static function readInstalled(?string $file = null): array
     {
         $entries = [];
 
-        $file = ComposerVendorDirectory::resolve(self::hostBasePath()).'/composer/installed.json';
+        $file ??= ComposerVendorDirectory::resolve(self::hostBasePath()).'/composer/installed.json';
 
-        if (is_file($file)) {
-            $data = json_decode((string) file_get_contents($file), true);
-            $vendorComposer = dirname($file);
+        if (! is_file($file)) {
+            throw new RuntimeException("Composer installed.json not found at {$file}, so the install cannot be censused.");
+        }
 
-            foreach ((is_array($data) ? ($data['packages'] ?? []) : []) as $package) {
-                $name = $package['name'] ?? null;
-                $installPath = $package['install-path'] ?? null;
+        $contents = file_get_contents($file);
 
-                if (! is_string($name) || ! is_string($installPath)) {
-                    continue;
-                }
+        if ($contents === false) {
+            throw new RuntimeException("Composer installed.json at {$file} could not be read.");
+        }
 
-                $path = realpath($vendorComposer.'/'.$installPath);
+        $data = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
 
-                if ($path === false || ! is_dir($path)) {
-                    continue;
-                }
+        if (! is_array($data) || ! is_array($data['packages'] ?? null) || ! array_is_list($data['packages'])) {
+            throw new RuntimeException("Composer installed.json at {$file} has no packages list, so the install cannot be censused.");
+        }
 
-                $entries[] = [
-                    'name' => $name,
-                    'path' => $path,
-                    'requires' => array_values(array_filter(
-                        array_keys(is_array($package['require'] ?? null) ? $package['require'] : []),
-                        static fn (string $dep): bool => str_contains($dep, '/'),
-                    )),
-                    'isRoot' => false,
-                ];
+        $vendorComposer = dirname($file);
+
+        foreach ($data['packages'] as $index => $package) {
+            if (! is_array($package) || ! is_string($package['name'] ?? null)) {
+                throw new RuntimeException("Composer installed.json at {$file}: package #{$index} has no name.");
             }
+
+            $name = $package['name'];
+            $installPath = $package['install-path'] ?? null;
+
+            // A metapackage installs nothing, so it has no install path and no config/ tree.
+            if (! is_string($installPath)) {
+                continue;
+            }
+
+            $path = realpath($vendorComposer.'/'.$installPath);
+
+            if ($path === false || ! is_dir($path)) {
+                continue;
+            }
+
+            $entries[] = [
+                'name' => $name,
+                'path' => $path,
+                'requires' => array_values(array_filter(
+                    array_map('strval', array_keys(is_array($package['require'] ?? null) ? $package['require'] : [])),
+                    static fn (string $dep): bool => str_contains($dep, '/'),
+                )),
+                'isRoot' => false,
+            ];
         }
 
         $root = InstalledVersions::getRootPackage();
@@ -283,15 +372,19 @@ class ConfigRootCensus
 
     /**
      * The config roots a package's `config/` tree declares, by the path convention (`config/beam/core.php` →
-     * `beam.core`), sorted and distinct.
+     * `beam.core`), each mapped to the file's real path, sorted by root.
      *
-     * @return list<string>
+     * The directory must be spelled exactly `config` (ticket 13 precondition 1): on a case-insensitive filesystem
+     * `is_dir('…/config')` also finds symfony's `Config/` class directory, whose PHP classes are not config files. The
+     * spelling is checked against the directory listing, which reports the name as it is stored.
+     *
+     * @return array<string, string>
      */
     private static function rootsInTree(string $packageRoot): array
     {
         $dir = $packageRoot.'/config';
 
-        if (! is_dir($dir)) {
+        if (! is_dir($dir) || ! in_array('config', scandir($packageRoot) ?: [], true)) {
             return [];
         }
 
@@ -305,11 +398,10 @@ class ConfigRootCensus
             }
 
             $relative = ltrim(substr($entry->getPathname(), strlen($dir)), '/');
-            $roots[preg_replace('/\.php$/', '', str_replace('/', '.', $relative))] = true;
+            $roots[(string) preg_replace('/\.php$/', '', str_replace('/', '.', $relative))] = (string) ($entry->getRealPath() ?: $entry->getPathname());
         }
 
-        $roots = array_keys($roots);
-        sort($roots);
+        ksort($roots);
 
         return $roots;
     }

@@ -38,8 +38,10 @@ use Throwable;
  *   a whole-repository read touches every live key.
  * - A DYNAMIC key (built at runtime) is reported as dynamic: the scan cannot say which key it is.
  *
- * {@see \Splicewire\Beam\Testing\BootReadProbe} is the authority: it records the reads that actually happen. Report-only
- * (advisory); ticket 13 turns it into a gate.
+ * {@see \Splicewire\Beam\Testing\BootReadProbe} is the authority: it records the reads that actually happen.
+ *
+ * **A gate since ticket 13** (Contract step): a literal read of a live key is a Fail, which stops the doctor. A dynamic
+ * read stays a Warn: the scan cannot say which key it is, so it cannot be the reason a deploy stops.
  */
 class BootReadConfigAudit implements DoctorAudit
 {
@@ -73,7 +75,7 @@ class BootReadConfigAudit implements DoctorAudit
                 }
 
                 foreach (ConfigLiveKeys::touchedBy($key, $live) as $touched) {
-                    $literal[] = Finding::warn(self::CHECK, sprintf(
+                    $literal[] = Finding::fail(self::CHECK, sprintf(
                         '%s is declared live, but %s is read during boot in %s, so the value is held for the life of the '.
                         'process and an operator override never reaches it. Read it where it is used, or declare it deploy or reload.',
                         $touched,

@@ -3,6 +3,7 @@
 namespace Splicewire\Beam\Doctor;
 
 use Rushing\Doctor\DoctorAudit;
+use Rushing\Doctor\DoctorStatus;
 use Rushing\Doctor\Finding;
 use Schemastud\DataSchemas\Migration\AcceptanceGate;
 use Splicewire\Beam\Config\ConfigSectionCoverage;
@@ -15,7 +16,8 @@ use Splicewire\Beam\Doctor\Support\ConfigRootCensus;
 use Throwable;
 
 /**
- * **Every key under a declared root is described** (config-sections ticket 06). For each registered Config Section:
+ * **Every key under a declared root is described** (config-sections ticket 06), and since ticket 13 the doctor gates
+ * on it. For each registered Config Section:
  *
  * - every key in the root's merged values is covered by the section, a nested class or map entry, or a
  *   `#[ConfigOpaque]` key ({@see ConfigSectionCoverage::uncovered()}); an uncovered key is one a Config area cannot
@@ -24,15 +26,30 @@ use Throwable;
  *   file it describes agree;
  * - every key has a description that is not the generator's harvested draft (`#[ConfigDraft]`);
  * - the section declares nothing the ladder cannot honour ({@see ConfigSectionDeclarations}): no explicit
- *   `secret: false` below a secret, no secret inside a list of records (a failure), no secret open to the operator tier
- *   without a `closed:` either way, and no secret the declaration walk cannot reach.
+ *   `secret: false` below a secret, no secret inside a list of records, no secret open to the operator tier without a
+ *   `closed:` either way, and no secret the declaration walk cannot reach.
  *
  * The values read are the package and host tiers, without the operator's published layer
- * ({@see ConfigOverlay::base()}). Report-only (advisory); ticket 13 turns it into a gate.
+ * ({@see ConfigOverlay::base()}).
+ *
+ * **The gate** (ticket 13's Contract step; root 78a46792). Registered as a gate, so any Fail stops the doctor:
+ *
+ * - a gated root's finding above is a Fail; a root {@see ConfigRootCensus::exempt()} names (third-party or beam-free,
+ *   by owner or by the package that ships the file) reports the same finding as info, and never blocks;
+ * - a section that could not be checked on a gated root is a Fail: a gate does not pass what it did not measure;
+ * - a beam-ladder root no section declares yet is reported at {@see self::UNDECLARED} (Warn), the migrate work still
+ *   owed, and does not block;
+ * - a census that cannot be taken is a Warn, and every declared root is then gated, since nothing is known exempt.
  */
 class ConfigSectionCoverageAudit implements DoctorAudit
 {
     public const CHECK = 'config.section-coverage';
+
+    /** How an undeclared beam-ladder root reports. Warn, not Fail, until migrate finishes (root 78a46792). */
+    public const UNDECLARED = DoctorStatus::Warn;
+
+    /** The prefix an exempt root's finding carries, reported as info (Pass) so it never blocks. */
+    public const EXEMPT = 'info, exempt from the gate (%s root): ';
 
     private const SHOWN = 5;
 
@@ -46,54 +63,80 @@ class ConfigSectionCoverageAudit implements DoctorAudit
         $findings = [];
         $sections = $this->sections->all();
 
+        // The census is taken once: it decides which declared roots are exempt, and it is reported below.
+        try {
+            $census = $this->census();
+            $roots = $census->roots();
+            $censusError = null;
+        } catch (Throwable $e) {
+            $census = null;
+            $roots = [];
+            $censusError = $e->getMessage();
+        }
+
         foreach ($sections as $registered) {
-            array_push($findings, ...$this->section($registered));
+            $entry = $roots[$registered->root()] ?? null;
+            $exemptAs = $entry !== null && ConfigRootCensus::exempt($entry) ? $this->exemptFamily($entry) : null;
+
+            array_push($findings, ...$this->section($registered, $exemptAs));
         }
 
-        if ($sections !== [] && $findings === []) {
-            $findings[] = Finding::pass(self::CHECK, sprintf('%d Config Section(s): every merged key is covered, the package defaults validate, and every key has a description.', count($sections)));
+        $gated = array_filter($findings, static fn (Finding $finding): bool => $finding->status !== DoctorStatus::Pass);
+
+        if ($sections !== [] && $gated === []) {
+            array_unshift($findings, Finding::pass(self::CHECK, sprintf('%d Config Section(s): on every gated root, every merged key is covered, the package defaults validate, and every key has a description.', count($sections))));
         }
 
-        // config-sections ticket 13, Part 3 (report-only under clamp (a)): classify who owns each config root and list
-        // the roots that are unowned by design, so ticket 13's coverage gate has a vetted skip-set. Classifies and
-        // lists only; gates nothing here.
-        $findings[] = $this->ownership();
+        array_push($findings, ...$this->ownership($census, $roots, $censusError));
 
         return $findings;
     }
 
-    /** The config-root ownership census as one report-only finding (config-sections ticket 13, Part 3). */
-    protected function ownership(): Finding
+    /**
+     * The config-root ownership census: one info finding (the roots by family, the unowned-by-design and the exempt
+     * declared roots by name), plus one {@see self::UNDECLARED} finding listing the beam-ladder roots no section
+     * declares yet. A census that could not be taken is one Warn instead.
+     *
+     * @param  array<string, array{root: string, owner: string, source: string, family: string, declared: bool, shippedBy: ?string, shippedFamily: ?string}>  $roots
+     * @return list<Finding>
+     */
+    protected function ownership(?ConfigRootCensus $census, array $roots, ?string $censusError): array
     {
-        try {
-            $census = $this->census();
-            $roots = $census->roots();
-            $unowned = $census->unownedByDesign();
-
-            $families = array_count_values(array_map(static fn (array $entry): string => $entry['family'], $roots));
-
-            $breakdown = implode(', ', array_map(
-                static fn (string $family, int $count): string => "{$count} {$family}",
-                array_keys($families),
-                array_values($families),
-            ));
-
-            // Each unowned-by-design root by NAME, with its package (owner) and family (LANE-B-2365 item 2).
-            $unownedList = $unowned === []
-                ? 'none'
-                : implode('; ', array_map(static fn (array $e): string => sprintf('%s (package %s, family %s, by %s)', $e['root'], $e['owner'], $e['family'], $e['source']), $unowned));
-
-            return Finding::pass(self::CHECK, sprintf(
-                'Config root ownership (report-only): %d root(s)%s. Owner source: the registry for a declared root, the config/ file tree otherwise; family from the owning package declared requires. Unowned by design (no Config Section expected, a coverage gate must pass these): %s.',
-                count($roots),
-                $breakdown === '' ? '' : ' — '.$breakdown,
-                $unownedList,
-            ));
-        } catch (Throwable $e) {
-            // A census that could not be taken or classified is INDETERMINATE, not a pass: a status-based consumer or a
-            // future coverage gate must not read a failed census as a valid empty skip-set (LANE-B-2370 MEDIUM).
-            return Finding::warn(self::CHECK, sprintf('Config root ownership census not taken: %s', $e->getMessage()));
+        if ($census === null) {
+            // A census that could not be taken or classified is INDETERMINATE, not a pass: a status-based consumer must
+            // not read a failed census as a valid empty skip-set (LANE-B-2370 MEDIUM).
+            return [Finding::warn(self::CHECK, sprintf('Config root ownership census not taken, so no declared root is exempt: %s', $censusError))];
         }
+
+        $families = array_count_values(array_map(static fn (array $entry): string => $entry['family'], $roots));
+        $breakdown = implode(', ', array_map(
+            static fn (string $family, int $count): string => "{$count} {$family}",
+            array_keys($families),
+            array_values($families),
+        ));
+
+        $unowned = $census->unownedByDesign();
+        $exempt = array_filter($roots, static fn (array $entry): bool => $entry['declared'] && ConfigRootCensus::exempt($entry));
+
+        $findings = [Finding::pass(self::CHECK, sprintf(
+            'Config root ownership (info): %d root(s)%s. Owner source: the registry for a declared root, the config/ file tree otherwise; family from the owning package declared requires. Unowned by design (no Config Section expected): %s. Declared but exempt from the gate: %s.',
+            count($roots),
+            $breakdown === '' ? '' : ' — '.$breakdown,
+            $this->named($unowned),
+            $this->named($exempt),
+        ))];
+
+        $undeclared = $census->undeclaredOnLadder();
+
+        if ($undeclared !== []) {
+            $findings[] = new Finding(self::UNDECLARED, self::CHECK, sprintf(
+                'Config root ownership: %d beam-ladder root(s) have no Config Section yet: %s.',
+                count($undeclared),
+                $this->named($undeclared),
+            ));
+        }
+
+        return $findings;
     }
 
     /** The census, as a seam so a test can substitute one that throws and assert the indeterminate path. */
@@ -102,8 +145,12 @@ class ConfigSectionCoverageAudit implements DoctorAudit
         return new ConfigRootCensus($this->sections);
     }
 
-    /** @return list<Finding> */
-    protected function section(RegisteredConfigSection $registered): array
+    /**
+     * One section's findings. On a gated root (`$exemptAs` null) every defect is a Fail; on an exempt root it is info.
+     *
+     * @return list<Finding>
+     */
+    protected function section(RegisteredConfigSection $registered, ?string $exemptAs = null): array
     {
         $root = $registered->root();
         $findings = [];
@@ -113,7 +160,7 @@ class ConfigSectionCoverageAudit implements DoctorAudit
             $uncovered = ConfigSectionCoverage::uncovered($registered->section, is_array($values) ? $values : []);
 
             if ($uncovered !== []) {
-                $findings[] = Finding::warn(self::CHECK, sprintf(
+                $findings[] = $this->defect($exemptAs, sprintf(
                     '%s: %d key(s) in config() are covered by no section key and no #[ConfigOpaque]: %s',
                     $root,
                     count($uncovered),
@@ -124,7 +171,7 @@ class ConfigSectionCoverageAudit implements DoctorAudit
             $defaults = $this->packageDefaults($registered);
 
             if ($defaults !== null && ! app(AcceptanceGate::class)->accepts($defaults, app(ConfigSectionSchema::class)->for($registered->section))) {
-                $findings[] = Finding::fail(self::CHECK, sprintf(
+                $findings[] = $this->defect($exemptAs, sprintf(
                     '%s: the package defaults in %s do not validate against %s, so the section misdescribes its own file.',
                     $root,
                     $registered->packageFile,
@@ -135,7 +182,7 @@ class ConfigSectionCoverageAudit implements DoctorAudit
             $drafts = ConfigSectionCoverage::drafts($registered->section);
 
             if ($drafts !== []) {
-                $findings[] = Finding::warn(self::CHECK, sprintf(
+                $findings[] = $this->defect($exemptAs, sprintf(
                     '%s: %d key(s) have no description, or still the harvested draft (#[ConfigDraft]): %s',
                     $root,
                     count($drafts),
@@ -143,19 +190,48 @@ class ConfigSectionCoverageAudit implements DoctorAudit
                 ));
             }
 
-            // config-sections 22, 21, 17: what the section DECLARES that the ladder cannot honour, or honours silently. A
-            // secret inside a list of records fails (no tier can address one record's secret, and a re-save that does not
-            // resend it loses it); the rest warn.
+            // config-sections 22, 21, 17: what the section DECLARES that the ladder cannot honour, or honours silently.
             foreach (ConfigSectionDeclarations::findings($registered->section) as $finding) {
-                $findings[] = $finding['kind'] === ConfigSectionDeclarations::KIND_SECRET_IN_LIST
-                    ? Finding::fail(self::CHECK, "{$root}: {$finding['message']}")
-                    : Finding::warn(self::CHECK, "{$root}: {$finding['message']}");
+                $findings[] = $this->defect($exemptAs, "{$root}: {$finding['message']}");
             }
         } catch (Throwable $e) {
-            $findings[] = Finding::warn(self::CHECK, sprintf('%s: the section could not be checked: %s', $root, $e->getMessage()));
+            $findings[] = $this->defect($exemptAs, sprintf('%s: the section could not be checked: %s', $root, $e->getMessage()));
         }
 
         return $findings;
+    }
+
+    /** A defect: a Fail on a gated root, info (Pass, prefixed) on an exempt one. */
+    private function defect(?string $exemptAs, string $detail): Finding
+    {
+        return $exemptAs === null
+            ? Finding::fail(self::CHECK, $detail)
+            : Finding::pass(self::CHECK, sprintf(self::EXEMPT, $exemptAs).$detail);
+    }
+
+    /**
+     * The family that makes a census entry exempt: the owner's, or else the shipping package's.
+     *
+     * @param  array{family: string, shippedFamily?: ?string}  $entry
+     */
+    private function exemptFamily(array $entry): string
+    {
+        return in_array($entry['family'], ConfigRootCensus::EXEMPT_FAMILIES, true) ? $entry['family'] : (string) $entry['shippedFamily'];
+    }
+
+    /** @param array<string, array{root: string, owner: string, source: string, family: string, shippedBy?: ?string}> $entries */
+    private function named(array $entries): string
+    {
+        return $entries === []
+            ? 'none'
+            : implode('; ', array_map(static fn (array $e): string => sprintf(
+                '%s (package %s, family %s, by %s%s)',
+                $e['root'],
+                $e['owner'],
+                $e['family'],
+                $e['source'],
+                ($e['shippedBy'] ?? null) !== null ? ", shipped by {$e['shippedBy']}" : '',
+            ), array_values($entries)));
     }
 
     /** @return array<array-key, mixed>|null */

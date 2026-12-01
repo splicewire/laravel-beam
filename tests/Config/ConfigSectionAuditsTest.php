@@ -14,7 +14,8 @@ use Splicewire\Beam\Tests\TestCase;
 
 /**
  * The two config audits and the boot-read probe (config-sections ticket 06), on the `widgets` fixture: `enabled` is
- * declared live, and {@see BootReadFixtureProvider} reads it during boot.
+ * declared live, and {@see BootReadFixtureProvider} reads it during boot. Its owner `acme/widgets` is third-party, so
+ * since ticket 13 the coverage findings here are info; the gated cases are ConfigSectionDoctorGateTest.
  */
 class ConfigSectionAuditsTest extends TestCase
 {
@@ -120,14 +121,29 @@ class ConfigSectionAuditsTest extends TestCase
         $this->assertSame([], \Splicewire\Beam\Config\ConfigLiveKeys::touchedBy('widgets.limits', \Splicewire\Beam\Config\ConfigLiveKeys::in(app(ConfigSectionRegistry::class))));
     }
 
-    public function test_both_audits_run_under_the_doctor_and_stay_advisory(): void
+    public function test_both_audits_run_under_the_doctor_as_gates(): void
     {
         $registrations = app(BeamDoctorManifest::class)->registrations();
         $audits = array_column(array_map(fn ($registration) => [$registration->audit, $registration], $registrations), 1, 0);
 
         foreach ([ConfigSectionCoverageAudit::class, BootReadConfigAudit::class] as $audit) {
             $this->assertArrayHasKey($audit, $audits);
-            $this->assertFalse($audits[$audit]->gate, "{$audit} is report-only until ticket 13");
+            $this->assertTrue($audits[$audit]->gate, "{$audit} gates the doctor since ticket 13");
+        }
+    }
+
+    public function test_the_widgets_fixture_is_third_party_so_its_coverage_findings_are_info(): void
+    {
+        // acme/widgets is outside the family: exempt from the gate, so its findings report as info and none fails.
+        config()->set('widgets.colour', 'blue');
+
+        $findings = array_filter(app(ConfigSectionCoverageAudit::class)->run(), fn (Finding $finding): bool => str_contains($finding->detail, 'widgets: '));
+
+        $this->assertNotEmpty($findings);
+
+        foreach ($findings as $finding) {
+            $this->assertSame(\Rushing\Doctor\DoctorStatus::Pass, $finding->status, $finding->detail);
+            $this->assertStringStartsWith('info, exempt from the gate (third-party root): widgets: ', $finding->detail);
         }
     }
 }

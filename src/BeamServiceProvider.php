@@ -1645,9 +1645,9 @@ class BeamServiceProvider extends PackageServiceProvider implements ChainsTraitM
         $manifest->register('splicewire/laravel-beam', KeyTypeConformanceAudit::class);
         $manifest->register('splicewire/laravel-beam', DeadConfigKeyAudit::class);
         // config-sections 06: every merged key under a declared root is described, and no provider reads a live key
-        // during boot. Advisory until ticket 13 makes them gates.
-        $manifest->register('splicewire/laravel-beam', ConfigSectionCoverageAudit::class);
-        $manifest->register('splicewire/laravel-beam', BootReadConfigAudit::class);
+        // during boot. Gates since ticket 13 (root 78a46792): a Fail from either stops the doctor.
+        $manifest->register('splicewire/laravel-beam', ConfigSectionCoverageAudit::class, gate: true);
+        $manifest->register('splicewire/laravel-beam', BootReadConfigAudit::class, gate: true);
         // config-sections 21 (lead LANE-A-0420): a published row written through a list index no longer applies; name it.
         $manifest->register('splicewire/laravel-beam', ConfigStoredListRowAudit::class);
         // env-inventory 02: a new env key carries its config file's prefix. Advisory, beside the two above.
