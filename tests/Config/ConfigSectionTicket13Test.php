@@ -461,6 +461,10 @@ class ConfigSectionTicket13Test extends TestCase
             'no packages list' => ['{"packages": {"a": {"name": "x/y"}}}', \RuntimeException::class, 'no packages list'],
             'a Composer 1 bare list' => ['[{"name": "x/y"}]', \RuntimeException::class, 'no packages list'],
             'a package without a name' => ['{"packages": [{"install-path": "../x/y"}]}', \RuntimeException::class, 'package #0 has no name'],
+            // build-qa, cs13ct: a malformed field that decides the family is refused, never read as "requires nothing".
+            'a require that is a string' => ['{"packages": [{"name": "splicewire/laravel-beam-foo", "install-path": "../x", "require": "invalid"}]}', \RuntimeException::class, 'package splicewire/laravel-beam-foo has a malformed require'],
+            'a require that is a list' => ['{"packages": [{"name": "splicewire/laravel-beam-foo", "install-path": "../x", "require": ["splicewire/laravel-beam"]}]}', \RuntimeException::class, 'has a malformed require'],
+            'an install-path that is not a string' => ['{"packages": [{"name": "splicewire/laravel-beam-foo", "install-path": 5}]}', \RuntimeException::class, 'has a malformed install-path'],
         ];
 
         foreach ($cases as $case => [$contents, $exception, $message]) {
@@ -482,9 +486,34 @@ class ConfigSectionTicket13Test extends TestCase
             }
         }
 
-        // A well-formed file still reads: a metapackage (no install path) is skipped, not refused.
-        file_put_contents($base.'/good.json', '{"packages": [{"name": "x/meta", "type": "metapackage"}]}');
+        // A well-formed file still reads: a metapackage (no install path) and an absent or empty require are valid.
+        file_put_contents($base.'/good.json', '{"packages": [{"name": "x/meta", "type": "metapackage"}, {"name": "x/empty", "require": []}, {"name": "x/none"}]}');
         $this->assertIsArray((new ConfigRootCensus(new ConfigSectionRegistry, null, $base.'/good.json'))->roots());
+    }
+
+    public function test_precondition_2_a_package_with_no_tree_still_carries_the_beam_ladder_in_the_production_read(): void
+    {
+        // build-qa, cs13ct: dropping a metapackage or a package whose tree is missing would cut the ladder, and its
+        // requirers would read beam-free (exempt). Through the production installed.json reader, both keep it.
+        [, $base] = $this->install([
+            ['splicewire/laravel-beam-foo', ['config/cs13foo.php']],
+            ['splicewire/laravel-beam-bar', ['config/cs13bar.php']],
+        ]);
+        mkdir($base.'/composer');
+        file_put_contents($base.'/composer/installed.json', json_encode(['packages' => [
+            ['name' => 'acme/beam-meta', 'type' => 'metapackage', 'require' => ['splicewire/laravel-beam' => '*']],
+            ['name' => 'splicewire/laravel-beam-foo', 'install-path' => '../splicewire_laravel-beam-foo', 'require' => ['acme/beam-meta' => '*']],
+            ['name' => 'splicewire/laravel-beam-gone', 'install-path' => '../not-installed', 'require' => ['splicewire/laravel-beam' => '*']],
+            ['name' => 'splicewire/laravel-beam-bar', 'install-path' => '../splicewire_laravel-beam-bar', 'require' => ['splicewire/laravel-beam-gone' => '*']],
+        ]]));
+
+        $census = new ConfigRootCensus(new ConfigSectionRegistry, null, $base.'/composer/installed.json');
+        $roots = $census->roots();
+
+        $this->assertSame('beam', $roots['cs13foo']['family'], 'through a metapackage');
+        $this->assertSame('beam', $roots['cs13bar']['family'], 'through a package whose tree is missing');
+        $this->assertFalse(ConfigRootCensus::exempt($roots['cs13foo']));
+        $this->assertArrayHasKey('cs13bar', $census->undeclaredOnLadder());
     }
 
     public function test_precondition_2_a_census_over_a_broken_installed_json_reports_warn_and_exempts_nothing(): void

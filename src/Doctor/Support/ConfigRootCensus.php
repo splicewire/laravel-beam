@@ -67,11 +67,12 @@ class ConfigRootCensus
     private const FRAMEWORK = 'laravel/framework';
 
     /**
-     * The installed packages this census scans, each `{name, path, requires, isRoot}`: `null` reads the whole install
+     * The installed packages this census scans, each `{name, path, requires, isRoot}` (`path` null for a package with no
+     * tree, whose requires still count toward the ladder): `null` reads the whole install
      * from Composer's `installed.json` plus the host root. A test passes fixture entries to drive classification through
      * the same code the production read feeds.
      *
-     * @var list<array{name: string, path: string, requires?: list<string>, isRoot?: bool}>|null
+     * @var list<array{name: string, path: ?string, requires?: list<string>, isRoot?: bool}>|null
      */
     private ?array $installed;
 
@@ -79,7 +80,7 @@ class ConfigRootCensus
     private ?array $ladder = null;
 
     /**
-     * @param  list<array{name: string, path: string, requires?: list<string>, isRoot?: bool}>|null  $installed  null
+     * @param  list<array{name: string, path: ?string, requires?: list<string>, isRoot?: bool}>|null  $installed  null
      *         reads the production install ({@see self::readInstalled()}); a test passes fixture entries.
      * @param  string|null  $installedFile  the `installed.json` the production read parses; null resolves the running
      *         install's. A test passes a fixture file to drive the production read's refusals.
@@ -132,6 +133,10 @@ class ConfigRootCensus
         foreach ($this->installed() as $entry) {
             $isRoot = $entry['isRoot'] ?? false;
             $owner = $isRoot ? 'host' : $entry['name'];
+
+            if ($entry['path'] === null) {
+                continue;
+            }
 
             foreach (self::rootsInTree($entry['path']) as $treeRoot => $file) {
                 $configRoot = $byPackageFile[$file] ?? $treeRoot;
@@ -271,7 +276,7 @@ class ConfigRootCensus
     }
 
     /**
-     * @return list<array{name: string, path: string, requires?: list<string>, isRoot?: bool}>
+     * @return list<array{name: string, path: ?string, requires?: list<string>, isRoot?: bool}>
      */
     private function installed(): array
     {
@@ -288,7 +293,7 @@ class ConfigRootCensus
      * **A missing, malformed or mis-shaped file throws** (ticket 13 precondition 2). The census is the gate's skip-set,
      * so a partial read would pass roots it never saw; the audit reports a census that throws as Warn instead.
      *
-     * @return list<array{name: string, path: string, requires: list<string>, isRoot: bool}>
+     * @return list<array{name: string, path: ?string, requires: list<string>, isRoot: bool}>
      *
      * @throws RuntimeException when the file is missing or unreadable, or is not Composer 2's `{packages: [...]}` shape
      * @throws JsonException when the file is not JSON
@@ -323,26 +328,29 @@ class ConfigRootCensus
             }
 
             $name = $package['name'];
+
+            // `require` decides the family (beam / beam-free), so a present one must be a JSON object of package
+            // names: anything else is refused, never read as "requires nothing" (build-qa, cs13ct). Absent is valid.
+            $require = $package['require'] ?? [];
+
+            if (! is_array($require) || array_filter(array_keys($require), static fn ($dep): bool => ! is_string($dep)) !== []) {
+                throw new RuntimeException("Composer installed.json at {$file}: package {$name} has a malformed require, so the install cannot be censused.");
+            }
+
             $installPath = $package['install-path'] ?? null;
 
-            // A metapackage installs nothing, so it has no install path and no config/ tree.
-            if (! is_string($installPath)) {
-                continue;
+            if ($installPath !== null && ! is_string($installPath)) {
+                throw new RuntimeException("Composer installed.json at {$file}: package {$name} has a malformed install-path, so the install cannot be censused.");
             }
 
-            $path = realpath($vendorComposer.'/'.$installPath);
-
-            if ($path === false || ! is_dir($path)) {
-                continue;
-            }
+            // A metapackage (no install path) or a package whose tree is missing has no config/ tree to read, but its
+            // requires still carry the ladder: a beam package can reach beam only through one of them.
+            $path = $installPath !== null ? realpath($vendorComposer.'/'.$installPath) : false;
 
             $entries[] = [
                 'name' => $name,
-                'path' => $path,
-                'requires' => array_values(array_filter(
-                    array_map('strval', array_keys(is_array($package['require'] ?? null) ? $package['require'] : [])),
-                    static fn (string $dep): bool => str_contains($dep, '/'),
-                )),
+                'path' => $path !== false && is_dir($path) ? $path : null,
+                'requires' => array_values(array_filter(array_keys($require), static fn (string $dep): bool => str_contains($dep, '/'))),
                 'isRoot' => false,
             ];
         }
