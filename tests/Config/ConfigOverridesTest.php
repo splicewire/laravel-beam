@@ -240,7 +240,9 @@ class ConfigOverridesTest extends TestCase
 
     public function test_writes_are_validated_against_the_section_schema_and_refused_outside_the_tier_ceiling(): void
     {
-        $this->draft('/enabled', 'set', 'yes please')->assertStatus(422)->assertJsonValidationErrors('ops');
+        $schemaRefusal = $this->draft('/enabled', 'set', 'yes please')->assertStatus(422)->assertJsonValidationErrors('ops');
+        // config-sections 34: a section without a check refuses exactly as before, a plain body with no `codes`.
+        $this->assertSame(['message', 'errors'], array_keys($schemaRefusal->json()));
         $this->draft('/driver', 'set', 'redis')->assertStatus(422)->assertJsonValidationErrors('ops.0.pointer');
         $this->draft('/catalog/chart', 'set', 'Bar chart')->assertStatus(422)->assertJsonValidationErrors('ops.0.pointer');
         $this->draft('/catalog/map', 'set', 'Map')->assertOk();
