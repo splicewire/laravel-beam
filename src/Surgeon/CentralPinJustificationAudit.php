@@ -63,10 +63,13 @@ use Splicewire\Beam\Surgeon\Support\HostScanRoots;
  * them twice — `database/` into scope (+2) and anonymous classes no longer skipped (+4). Re-run it rather
  * than cite it; {@see forApp()}`->pins()` is three lines in tinker.
  *
- * Reporting a pin is NOT a claim that the pin is wrong. The known live contradiction —
- * `Role`/`Permission` pinned central while the corpus argues Spatie roles are per-tenant furniture — is
- * ADR-sized and explicitly deferred; this audit reports those two like any other uncited pin and takes no
- * position on resolving them.
+ * Reporting a pin is NOT a claim that the pin is wrong. `splicewire/tower`'s `Role`/`Permission` pins are a
+ * written exception: splicewire-app ADR-0226 records that Spatie role and permission storage is central at that
+ * host, scoped by `team_id`, because storage-ladder invariance (one central relation across Pooled, Schema and
+ * Isolated Database tenants) is a reason about where furniture is stored, not a floor category. Roles stay
+ * per-tenant in effect, through the `model_has_roles` assignment, and that effect is what the corpus's
+ * furniture claim is about. The two pins carry no tag, and this audit keeps reporting them as advisory
+ * warnings, correctly: that is the residue of the exception, not a defect.
  */
 class CentralPinJustificationAudit implements DoctorAudit
 {
