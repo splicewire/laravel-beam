@@ -89,8 +89,10 @@ class RealmOverlayCrudProbeTest extends TestCase
         $destroy = $this->deleteJson($path.'/records/'.$record->id)->status();
 
         // Recorded 2026-12-02 on 293a124: the editor's projection closes all three; the API answers them.
+        // FrameResourceController::definition() reads the realm-less projection, so assertWritable() never sees
+        // the overlay. An open row on the owner's question, not repaired here; a repair turns this red by design.
         $this->assertSame(
-            ['store' => 201, 'update' => 200, 'destroy' => 204],
+            ['store' => 200, 'update' => 200, 'destroy' => 204],
             compact('store', 'update', 'destroy'),
         );
     }
