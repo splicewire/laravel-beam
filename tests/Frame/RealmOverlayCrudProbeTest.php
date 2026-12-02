@@ -72,8 +72,25 @@ class RealmOverlayCrudProbeTest extends TestCase
             label: 'Overlay widen records',
             readOnly: true,
         ));
+        // Read-only on its declaration, with a host-explicit create (the seller-repo-authorizations shape): one
+        // without an overlay, one whose tenant overlay closes it again.
+        foreach (['overlay-granted-records', 'overlay-granted-closed-records'] as $key) {
+            $registry->register(new ParticleResource(
+                key: $key,
+                backing: OverlayProbeRecord::class,
+                data: OverlayProbeData::class,
+                input: OverlayProbeData::class,
+                label: 'Overlay granted records',
+                readOnly: true,
+            ));
+        }
         // A mounted realm admits only its members (RealmEntitlementResourceGate::allowsResource()).
-        $registry->loadRealmMap(['tenant' => ['overlay-probe-records', 'overlay-widen-records']]);
+        $registry->loadRealmMap(['tenant' => [
+            'overlay-probe-records', 'overlay-widen-records', 'overlay-granted-records', 'overlay-granted-closed-records',
+        ]]);
+        app(RealmResourceRegistry::class)->override(
+            'overlay-granted-closed-records', 'tenant', new RealmResourceOverride(readOnly: true),
+        );
         app(RealmResourceRegistry::class)->override(
             'overlay-probe-records', 'tenant', new RealmResourceOverride(readOnly: true),
         );
@@ -212,6 +229,28 @@ class RealmOverlayCrudProbeTest extends TestCase
             $this->restWrites('/rest/tenant/overlay-widen-records', $record->id),
         );
         $this->assertSame('Before', $record->fresh()->name);
+    }
+
+    public function test_rest_keeps_a_host_explicit_create_on_a_read_only_declaration_under_a_realm(): void
+    {
+        // L4 amend (review-r1 HIGH). The host's only() decides REST routes (ParticleMounter::resource(),
+        // BareMountVerbsTest): the realm gate refuses only what the overlay closes over a declaration that opens it.
+        // Both resources are read-only on the declaration, so create is closed there, and the host's explicit
+        // create stands, with no overlay or with one that closes it again.
+        Route::prefix('rest/tenant')->name('tenant.')->group(function (): void {
+            Particle::mount('overlay-granted-records', 'overlay-granted-records')->only(['index', 'store'])->register();
+            Particle::mount('overlay-granted-closed-records', 'overlay-granted-closed-records')->only(['index', 'store'])->register();
+        });
+        foreach (Route::getRoutes() as $route) {
+            if (str_starts_with($route->uri(), 'rest/tenant/')) {
+                $route->defaults('realm', 'tenant');
+            }
+        }
+        Route::getRoutes()->refreshNameLookups();
+
+        $this->postJson('/rest/tenant/overlay-granted-records', ['name' => 'Granted'])->assertCreated();
+        $this->postJson('/rest/tenant/overlay-granted-closed-records', ['name' => 'Granted'])->assertCreated();
+        $this->assertSame(2, OverlayProbeRecord::query()->count());
     }
 
     public function test_rest_crud_without_a_realm_follows_the_declaration(): void

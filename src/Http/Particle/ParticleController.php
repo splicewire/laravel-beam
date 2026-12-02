@@ -482,8 +482,10 @@ class ParticleController extends Controller
      * mounts the write verbs from the base declaration before any realm is known, so a realm overlay that
      * closes a write reached the manifest but not this route: under a realm, store answered 201 over a
      * `readOnly: true` overlay. The rule is Frame's (L3), asked from the one place
-     * ({@see ParticleResourceRegistry::permitsUnderRealm()}): narrow-only, the realm only from the route's
-     * `defaults['realm']`, and the refusal 405 `action_not_supported`. Without a realm nothing changes.
+     * ({@see ParticleResourceRegistry::permitsUnderRealm()}): it refuses only what the realm closes over a
+     * declaration that opens it, so a host's explicit `only()` route over a read-only declaration still stands.
+     * The realm comes only from the route's `defaults['realm']`, and the refusal is 405 `action_not_supported`.
+     * Without a realm nothing changes.
      */
     protected function assertRealmWritable(ParticleResource $resource, Request $request, string $action): void
     {

@@ -538,8 +538,10 @@ class ParticleFrameResourceHandler implements ActorAwareFrameResourceHandler, Fr
      * only when BOTH the declaration's definition and the realm-bound one permit it. Both are needed because an
      * overlay can also open a gate (`readOnly: false` yields `creatable: true` over a declaration that closed it),
      * and a config overlay must not open a transport write that the declaration refuses. The realm comes only
-     * from the route's `defaults['realm']`, the same source the list scope and the record lookup read. The rule
-     * is {@see ParticleResourceRegistry::permitsUnderRealm()}, which REST asks too (L4).
+     * from the route's `defaults['realm']`, the same source the list scope and the record lookup read. The
+     * declaration's flag is checked here; the realm's narrowing is {@see ParticleResourceRegistry::permitsUnderRealm()},
+     * which REST asks too (L4). REST does not repeat the declaration's flag, because a host's explicit `only()`
+     * decides its routes; Frame has no `only()`.
      */
     protected function assertWritable(ResourceDefinition $definition, string $action): void
     {

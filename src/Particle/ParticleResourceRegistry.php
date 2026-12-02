@@ -705,12 +705,15 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
     /**
      * The realm write gate, narrow-only, that Frame CRUD and REST both ask (particle-graphql-projection 02 L3, L4).
      *
-     * Under a realm, an action passes only when BOTH the declaration's definition and the realm-bound one permit
-     * it, so a realm overlay can close a gate (`RealmResourceOverride(readOnly: true)`) but never open one
-     * (`readOnly: false` over a read-only declaration). With no realm, or for a key with no registered typed
-     * declaration (an extending controller's own declaration, say), it answers true and the caller's own rule
-     * decides alone. The caller reads the realm from the route's `defaults['realm']`
-     * ({@see ParticleListQuery::routeRealm()}), the source the list scope and the record lookup read.
+     * It refuses an action only where the realm narrows: the declaration's definition opens it and the realm-bound
+     * one closes it (`RealmResourceOverride(readOnly: true)`). It never opens anything, and it never refuses what
+     * the declaration itself closes: that verb is the caller's own rule. Frame adds the declaration's flag itself,
+     * so Frame needs both; REST mounts from the declaration or from the host's explicit `only()`, and a host that
+     * mounted a create on a read-only resource (`seller-repo-authorizations`) keeps it under a realm
+     * ({@see ParticleMounter::resource()}). With no realm, or for a key with no registered typed declaration (an
+     * extending controller's own declaration, say), it answers true. The caller reads the realm from the route's
+     * `defaults['realm']` ({@see ParticleListQuery::routeRealm()}), the source the list scope and the record
+     * lookup read.
      */
     public function permitsUnderRealm(string $key, string $action, ?string $realm): bool
     {
@@ -723,8 +726,8 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
             return true;
         }
 
-        return self::permitsAction($this->definition($key), $action)
-            && self::permitsAction($this->definition($key, $realm), $action);
+        return ! self::permitsAction($this->definition($key), $action)
+            || self::permitsAction($this->definition($key, $realm), $action);
     }
 
     /** Whether one definition's gates permit a CRUD action: `store` and anything unnamed ask `creatable`. */
