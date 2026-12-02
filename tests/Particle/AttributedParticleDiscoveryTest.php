@@ -95,6 +95,13 @@ class AttributedParticleDiscoveryTest extends TestCase
         $this->assertTrue($resource->isFramed(), 'a labelled resource is framed');
     }
 
+    public function test_a_form_mode_enum_is_preserved_in_the_runtime_declaration(): void
+    {
+        $resource = AttributedParticleDiscovery::resourceFromAttribute(FixtureEnumFormResource::class);
+
+        $this->assertSame(FormMode::Bare, $resource->form);
+    }
+
     public function test_a_legacy_filterable_argument_is_accepted_and_ignored(): void
     {
         // aeee2b2 (2026-09-22) removed the `filterable:` switch: filtering derives from declarations.
@@ -282,6 +289,9 @@ class FixtureBareResource {}
 
 #[ParticleResource(key: 'legacy-filterable', backing: FixtureModel::class, filterable: true)]
 class FixtureLegacyFilterableResource {}
+
+#[ParticleResource(key: 'enum-form', backing: FixtureModel::class, label: 'Enum form', form: FormMode::Bare)]
+class FixtureEnumFormResource {}
 
 #[ParticleResource(
     key: 'framed-widgets',
