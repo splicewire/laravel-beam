@@ -204,6 +204,23 @@ class PendingParticleMount
 
         $this->registered = true;
 
+        if ($this->mounter->isInsideRelativeMount()) {
+            // Auto catalogs belong to a resource mount. Relative-only resources keep their catalog;
+            // explicit hookEvents(true) remains an intentional override.
+            if (! isset($this->options['hookEvents'])
+                && $this->mounter->hasNonRelativeMount($this->router, $this->resourceKey)) {
+                $this->options['hookEvents'] = false;
+            }
+
+            if (($this->options['hookEvents'] ?? false) === true) {
+                $this->options['_relativeHookEventsExplicit'] = true;
+            }
+
+            if (! isset($this->options['names']) && ($prefix = $this->mounter->relativeNamePrefix()) !== null) {
+                $this->options['names'] = $prefix.'.'.$this->resourceKey;
+            }
+        }
+
         // Declare every op first (registering inline objects and #[ParticleOp] classes), so each one's
         // subject is known before anything is routed.
         $subjectFree = [];

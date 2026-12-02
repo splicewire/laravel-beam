@@ -22,8 +22,8 @@ use Splicewire\Beam\Tests\TestCase;
  * claim goes through `Router::model()` so it behaves exactly like the implicit binding it displaces, and
  * it is ledgered so it is inspectable and a conflicting re-claim is reported.
  *
- * §2 is the Closure `via:`, which rides the route DEFAULTS and therefore decides whether the table
- * survives `route:cache`. These tests pin the limitation rather than argue about it.
+ * §2 pins that closure `via:` values are rejected before registration side effects; route-cacheable
+ * behavioral scopes use a class-string with `public static via()` instead.
  */
 class RelativeBindingClaimTest extends TestCase
 {
@@ -140,22 +140,22 @@ class RelativeBindingClaimTest extends TestCase
         $this->assertSame($route->defaults, unserialize(serialize($route->defaults)));
     }
 
-    public function test_a_closure_via_makes_the_route_table_uncacheable(): void
+    public function test_a_closure_via_is_rejected_before_route_or_binding_side_effects(): void
     {
-        // Documented limitation, not a supported shape (ticket 51 §2). Ticket 50's `#[ParticleRelative]`
-        // is where an edge that genuinely needs behaviour puts it — a `public static` convention method,
-        // whose route default is the edge CLASS NAME and therefore a serializable reference.
-        Particle::relative('vaults', Vault::class, via: fn ($query) => $query, routes: function (): void {
-            Route::get('probe', fn () => 'ok')->name('vaults.closure-probe');
-        });
+        $routesBefore = Route::getRoutes()->getRoutes();
+        $claimsBefore = app(ParticleMounter::class)->bindingClaims();
 
-        Route::getRoutes()->refreshNameLookups();
+        try {
+            Particle::relative('vaults', Vault::class, via: fn ($query) => $query, routes: function (): void {
+                Route::get('probe', fn () => 'ok')->name('vaults.closure-probe');
+            });
+            $this->fail('A Closure via must be refused before route registration.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertStringContainsString('relation-name string or a class-string with public static via()', $exception->getMessage());
+        }
 
-        $route = Route::getRoutes()->getByName('vaults.closure-probe');
-
-        $this->expectException(\Exception::class);
-
-        serialize($route->defaults);
+        $this->assertSame($routesBefore, Route::getRoutes()->getRoutes());
+        $this->assertSame($claimsBefore, app(ParticleMounter::class)->bindingClaims());
     }
 }
 

@@ -116,7 +116,7 @@ class ParticleController extends Controller
     /**
      * Route-default keys naming the optional **relative** context (HTTP-02). When present, the resource is
      * mounted *through* a route-model-bound relative (e.g. `/fragments/{fragment}/media`): {@see RELATIVE}
-     * carries the bound parent model instance, {@see VIA} the relation name (string) or scope (Closure) the
+     * carries the bound parent model instance, {@see VIA} the relation name (string) or class-string scope the
      * child list/create is based on. Absent (the default) ⇒ the standalone path, byte-for-byte today's code.
      */
     public const RELATIVE = '_particle_relative';
@@ -140,7 +140,7 @@ class ParticleController extends Controller
         $facets = $this->facets($request);
 
         // Relative mount (HTTP-02): when the route bound a relative, the index is a listing THROUGH it
-        // (`$relative->{via}()` / the scope closure) instead of `model::query()` — the child rows a caller
+        // (`$relative->{via}()` / the declared static scope) instead of `model::query()` — the child rows a caller
         // sees are exactly the ones hanging off the bound parent. Absent a relative, this is
         // null and the standalone path below is byte-for-byte today's code.
         $relativeQuery = $this->relativeBaseQuery($request);
@@ -420,7 +420,7 @@ class ParticleController extends Controller
 
         // Relative mount (HTTP-02): create THROUGH the bound relation so the FK is set from the bound parent
         // — structural association, never a forgeable body field. `newRelativeModel` returns a fresh model
-        // whose inverse is pre-associated (the relation-name `via:` form); a scope-closure `via:` can't
+        // whose inverse is pre-associated (the relation-name `via:` form); a static-scope `via:` can't
         // auto-associate, so it falls back to a plain `new` and pairs with the resource's own prepare hook.
         // Absent a relative, this is the backing's own fresh record — today's exact code path for an
         // EloquentBacking, which is `new $model`.
@@ -511,7 +511,7 @@ class ParticleController extends Controller
 
     /**
      * The optional **relative** context (HTTP-02): the route-model-bound parent + the `via` (relation name
-     * or scope closure) a `Route::particleRelative` mount stamped into the route defaults, or
+     * or declared static scope) a `Particle::relative` mount stamped into the route defaults, or
      * `[null, null]` when the resource is mounted standalone (every existing resource — today's exact path).
      *
      * The macro stamps the binding PARAM NAME (`RELATIVE`) into defaults; the bound Model itself is resolved
@@ -539,13 +539,7 @@ class ParticleController extends Controller
     }
 
     /**
-     * Normalise the stamped `VIA` into the two forms the rest of this class already understands — a
-     * relation NAME or a Closure — resolving the third, newer form on the way through.
-     *
-     * That third form is a `#[ParticleRelative]` edge CLASS NAME (api-surface-coherence ticket 50). It
-     * exists because a behavioural `via` cannot ride the route defaults as a Closure: `route:cache`
-     * serializes defaults and dies on one (ticket 51 §2). A class name serializes fine, and the edge's
-     * `public static via()` is resolved back off it here, per request.
+     * Normalize the stamped `VIA` into a relation name or a Closure produced from a declared static scope.
      *
      * Resolution happens ONCE, in {@see relativeContext()}, so every downstream reader
      * ({@see relativeBaseQuery()}, {@see newRelativeModel()}) keeps its existing `is_string` /
@@ -553,13 +547,11 @@ class ParticleController extends Controller
      * `newRelativeModel()` must NOT see a class name: it treats a string as a relation and would call
      * `$parent->{Edge::class}()`.
      *
-     * A class-string with no `via()` method falls through as itself. That is not a silent failure — it
-     * is the ordinary relation-name path, and a relation named after a class does not exist, so the
-     * error names the missing relation at the point of use rather than here.
+     * Class strings without `via()` stay relation names. Unknown relation names fail at use.
      */
     protected function resolveVia(string|Closure $via): string|Closure
     {
-        if ($via instanceof Closure || ! class_exists($via) || ! method_exists($via, 'via')) {
+        if (! class_exists($via) || ! method_exists($via, 'via')) {
             return $via;
         }
 
@@ -569,7 +561,7 @@ class ParticleController extends Controller
     /**
      * The list/resolve base query THROUGH the bound relative, or null when there is no relative context.
      * A relation-name `via:` bases on `$relative->{via}()` (Eloquent handles hasMany / hasManyThrough /
-     * belongsToMany "through" for free); a closure `via:` applies `($via)($relative, model::query())`.
+     * belongsToMany "through" for free); a resolved `public static via()` scope applies the query callback.
      */
     /**
      * beam-docs-satellite 65's ruling, enforced where it can be computed: a standalone list read that is
@@ -629,7 +621,7 @@ class ParticleController extends Controller
 
     /**
      * A fresh model with its inverse pre-associated to the bound relative, for a relative CREATE — or null
-     * when there is no relative, or the `via:` is a scope closure (which cannot auto-associate). The
+     * when there is no relative, or the `via:` resolves to a scope callback (which cannot auto-associate). The
      * relation-name form uses `$relative->{via}()->make()` so the FK is stamped structurally at save.
      */
     protected function newRelativeModel(Request $request): ?Model
@@ -729,7 +721,7 @@ class ParticleController extends Controller
      * relatively, and a caller that sends one gets it ignored rather than a 422 — the body field is not
      * *invalid*, it is *not part of the surface*, exactly as `id` already is.
      *
-     * Only the relation-name `via:` form has key columns to protect; a scope-closure `via:` never
+     * Only the relation-name `via:` form has key columns to protect; a scope callback `via:` never
      * auto-associated (see {@see newRelativeModel()}), so there is nothing structural to defend and the
      * payload passes through untouched.
      *

@@ -50,7 +50,7 @@ use Splicewire\Beam\Surgeon\BareParticleMountAudit;
  * early warning for anything still on the old door.
  *
  * @method static \Splicewire\Beam\Particle\Mount\PendingParticleMount mount(string $uri, ?string $resourceKey = null)
- * @method static void relative(string $uri, string $model, string|\Closure $via, \Closure $routes, array $options = [])
+ * @method static void relative(string $uri, string $model, string $via, \Closure $routes, array $options = [])
  * @method static void relatives(string $parent, array|string|bool $relatives = true)
  * @method static void ops(string $uri, string $resourceKey, array|string $ops, array $options = [])
  *

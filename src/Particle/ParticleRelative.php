@@ -43,16 +43,17 @@ use Splicewire\Beam\Particle\Mount\ParticleMounter;
  * the reasoning so a later session does not re-raise the attribute on volume: the edge attribute is
  * justified by *who can honestly declare it*, not by how many edges exist.
  *
- * ## One edge, one class — which is what makes a closure `via:` free
+ * ## One edge, one class — the cacheable `via:` scope
  *
- * Each edge is its own class, so it has exactly ONE `via`, so the closure form needs no per-edge name:
+ * Each edge is its own class, so it has exactly ONE `via`, so the class-string form needs no per-edge name:
  * it is a `public static function via()` on the declaring class, resolved by the same convention seam
  * `#[ParticleResource]` already institutionalizes for `scope`/`project`/`prepare`/`afterWrite`.
  *
- * That convention is not a stylistic echo — it is what makes the closure form **cacheable**. A Closure
+ * That convention is not a stylistic echo — it is what makes the behavioral scope **cacheable**. A Closure
  * cannot ride the route defaults (`route:cache` serializes them and dies on it — api-surface-coherence
  * ticket 51 §2), but this class's NAME can, and the controller resolves the static method back off it
- * per request. So a behavioural edge and a `route:cache`-green table stopped being mutually exclusive
+ * per request. Inline closure scopes are rejected; a behavioral edge and a `route:cache`-green table
+ * therefore remain compatible
  * the moment the edge got a class to live on.
  *
  * @see ParticleRelativeRegistry the flat `{parent}.{child}` registry this accumulates into
@@ -64,8 +65,9 @@ class ParticleRelative implements HasRegistryKey
      * @param  string  $of  the PARENT particle resource key, and by default the parent's URI segment
      * @param  class-string  $model  the parent model the `{binding}` segment resolves to
      * @param  string|Closure|null  $via  the relation NAME on the parent (`'media'` ⇒
-     *                                    `$fragment->media()`), a scope Closure, or `null` to resolve a
-     *                                    `public static via()` off {@see $declaredBy}
+     *                                    `$fragment->media()`), a class-string with `public static via()`,
+     *                                    or `null` to resolve that method off {@see $declaredBy}. Closures
+     *                                    are rejected because route defaults must survive `route:cache`.
      * @param  string|null  $binding  the route parameter name claimed for the parent; defaults to the
      *                                model's kebab basename. ⚠️ **App-global** — ticket 51 §1 owns that
      *                                ruling and {@see ParticleMounter::claimBinding()} ledgers it
@@ -80,7 +82,7 @@ class ParticleRelative implements HasRegistryKey
      * @param  string|null  $idConstraint  `'uuid'` constrains the child's `{id}`; null leaves it open
      * @param  string|null  $childAt  the child's URI segment when it differs from `$child`
      * @param  class-string|null  $declaredBy  the annotated class, when this came from the attribute —
-     *                                         the serializable reference a Closure `$via` cannot be
+     *                                         the serializable reference required for `route:cache`
      * @param  array<int, string|ParticleOperation>|bool  $ops  the child's operations mounted under
      *                                                          this edge (particle-operation-surface 15);
      *                                                          off unless asked — see the attribute twin
@@ -162,10 +164,8 @@ class ParticleRelative implements HasRegistryKey
      * serializable reference, which is the whole point (ticket 51 §2). `ParticleController` resolves
      * that name back to the `public static via()` per request.
      *
-     * An inline Closure with no declaring class is still allowed through, because the imperative
-     * `Particle::relative(…)` spelling has always accepted one and this class is the declaration form,
-     * not a new restriction. It makes the route table uncacheable, which is a documented limitation and
-     * pinned by a test rather than argued about.
+     * An inline Closure can still inhabit this runtime value for a clear registration-time error from
+     * the mounter, but it is not a supported route declaration: route defaults must be cacheable.
      */
     public function routeVia(): string|Closure
     {

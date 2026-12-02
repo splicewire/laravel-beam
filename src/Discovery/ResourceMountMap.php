@@ -63,10 +63,29 @@ class ResourceMountMap
     {
         $byResource = [];
 
+        $hasParentMount = [];
+
+        foreach ($this->router->getRoutes() as $route) {
+            $resource = $this->meta->resourceKey($route);
+
+            if ($resource !== null
+                && ! isset($route->defaults[\Splicewire\Beam\Http\Particle\ParticleController::RELATIVE])
+                && SubSurface::of($route) !== SubSurface::DISCOVERY) {
+                $hasParentMount[$resource] = true;
+            }
+        }
+
         foreach ($this->router->getRoutes() as $route) {
             $resource = $this->meta->resourceKey($route);
 
             if ($resource === null) {
+                continue;
+            }
+
+            // A relative-only resource still needs discovery. Once a flat mount exists, relative
+            // exposures add no second discovery surface.
+            if (isset($route->defaults[\Splicewire\Beam\Http\Particle\ParticleController::RELATIVE])
+                && isset($hasParentMount[$resource])) {
                 continue;
             }
 

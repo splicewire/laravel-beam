@@ -454,15 +454,18 @@ Particle::relative('albums', Album::class, via: 'photos', routes: function () {
 });
 ```
 
-`$via` is **relation-or-closure**:
+`$via` is a **relation name or a class-string with `public static via()`**:
 
 - **`via: 'photos'`** (a relation name) — the controller bases `index`/`show`/`update`/`destroy` on
   `$relative->photos()` and, on **create**, associates the FK **structurally** through
   `$relative->photos()->make()` (never a forgeable body field). Covers `hasMany` / `hasManyThrough` /
   `belongsToMany` — Eloquent handles "through" for free.
-- **`via: fn ($album, $q) => $q->where(...)`** (a scope closure) — an arbitrary scope (computed joins,
-  polymorphic, cross-tenant). It **scopes** listing/resolution but **cannot** auto-associate on create, so
-  it pairs with the resource's own `prepare` hook for the FK.
+- **`via: AlbumPhotosScope::class`** — the class exposes `public static function via(Album $album, Builder $query): Builder`
+  for an arbitrary scope (computed joins, polymorphic, cross-tenant). It **scopes** listing/resolution
+  but **cannot** auto-associate on create, so it pairs with the resource's own `prepare` hook for the FK.
+
+Inline Closure `via:` values are rejected when routes are declared: closures cannot survive Laravel's
+`route:cache` serialization. A relation name or static scope class is carried in the compiled route table.
 
 The bound relative is route-model-bound (`findOrFail` → a stranger parent id 404s); authorize it with a
 `can:` middleware on the caller's `group()` (resolved once, children inherit). The relative context is

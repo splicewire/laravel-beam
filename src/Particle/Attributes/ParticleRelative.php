@@ -35,11 +35,9 @@ use Splicewire\Beam\Particle\ParticleRelativeRegistry;
  * a named relation. Because one class holds exactly one edge, the method needs no per-edge name — the
  * same seam `#[ParticleResource]` uses for `scope`/`project`/`prepare`/`afterWrite`.
  *
- * ⚠️ **Declaring it is what keeps the table cacheable.** An inline Closure `via:` on the imperative
- * `Particle::relative(…)` spelling rides the route DEFAULTS, and `route:cache` cannot serialize a
- * Closure (api-surface-coherence ticket 51 §2). A convention method rides as this CLASS's name instead,
- * which serializes fine and is resolved back per request. A behavioural edge and a green `route:cache`
- * are only compatible through this declaration site.
+ * ⚠️ **`via` must keep the table cacheable.** Use a relation-name string or a class-string with
+ * `public static via()`. Inline Closure `via:` on `Particle::relative(…)` is rejected at declaration,
+ * because route defaults must survive `route:cache`.
  *
  * ## Who declares it
  *

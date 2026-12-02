@@ -178,12 +178,12 @@ class ParticleRelativeMountTest extends TestCase
         $this->assertNotNull(Photo::where('caption', 'beach')->first());
     }
 
-    // ---- Relative mount — scope-closure via: (scopes, NO auto-associate) -----------------------------
+    // ---- Relative mount — declared scope via: (scopes, NO auto-associate) ----------------------------
 
-    public function test_a_relative_closure_via_scopes_but_does_not_auto_associate(): void
+    public function test_a_relative_class_via_scopes_but_does_not_auto_associate(): void
     {
         Particle::relative('albums', Album::class,
-            via: fn (Album $album, Builder $q) => $q->where('album_id', $album->id),
+            via: AlbumPhotosScope::class,
             routes: function () {
                 Particle::mount('photos', 'photos')->only(['index', 'store']);
             });
@@ -194,10 +194,31 @@ class ParticleRelativeMountTest extends TestCase
         $data = $this->getJson("/albums/{$album->id}/photos")->assertOk()->json('data');
         $this->assertCount(2, $data);
 
-        // …but a closure via CANNOT auto-associate — the FK is NOT set from the parent (stays null here).
+        // …but a behavioral via CANNOT auto-associate — the FK is NOT set from the parent (stays null here).
         $created = $this->postJson("/albums/{$album->id}/photos", ['caption' => 'closure-create'])
             ->assertCreated()->json('data');
         $this->assertNull(Photo::find($created['id'])->album_id);
+    }
+
+    public function test_a_class_via_stays_scoped_after_loading_the_compiled_route_table(): void
+    {
+        Particle::mount('photos', 'photos')->only(['index', 'show'])->register();
+
+        Particle::relative('albums', Album::class, via: AlbumPhotosScope::class, routes: function (): void {
+            Particle::mount('photos', 'photos')->only(['index', 'show'])->register();
+        });
+
+        $compiled = unserialize(serialize(Route::getRoutes()->compile()));
+        Route::setCompiledRoutes($compiled);
+
+        $album = Album::where('title', 'Vacation')->firstOrFail();
+        $sunset = Photo::where('caption', 'sunset')->firstOrFail();
+        $meeting = Photo::where('caption', 'meeting')->firstOrFail();
+
+        $this->getJson("/albums/{$album->id}/photos")->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson("/albums/{$album->id}/photos/{$sunset->id}")
+            ->assertOk()->assertJsonPath('data.caption', 'sunset');
+        $this->getJson("/albums/{$album->id}/photos/{$meeting->id}")->assertNotFound();
     }
 
     // ---- Particle::ops — the plural loop-collapse -----------------------------------------------
@@ -270,6 +291,14 @@ class Photo extends Model
     protected $table = 'photos';
 
     protected $guarded = [];
+}
+
+class AlbumPhotosScope
+{
+    public static function via(Album $album, Builder $query): Builder
+    {
+        return $query->where('album_id', $album->getKey());
+    }
 }
 
 class PhotoData extends Data

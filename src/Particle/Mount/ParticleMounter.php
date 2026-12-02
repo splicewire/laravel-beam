@@ -4,6 +4,7 @@ namespace Splicewire\Beam\Particle\Mount;
 
 use Closure;
 use Illuminate\Routing\Route as RouteInstance;
+use Illuminate\Routing\RouteCollection;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -13,6 +14,7 @@ use Splicewire\Beam\Discovery\Data\ResourceDiscoveryData;
 use Splicewire\Beam\Discovery\Http\ResourceDiscoveryController;
 use Splicewire\Beam\Discovery\ResourceDiscoveryAutoMounter;
 use Splicewire\Beam\Discovery\ResourceMount;
+use Splicewire\Beam\Discovery\SubSurface;
 use Splicewire\Beam\Doctor\ParticleSlotCollisionAudit;
 use Splicewire\Beam\Facades\Particle;
 use Splicewire\Beam\Http\Particle\ParticleController;
@@ -28,6 +30,7 @@ use Splicewire\Beam\Particle\ParticleResourceRegistry;
 use Splicewire\Beam\Particle\Subject\SubjectResolvers;
 use Splicewire\Beam\Routing\BeamRouteAction;
 use Splicewire\Beam\Routing\IdConstraint;
+use Splicewire\Beam\Routing\RouteMetadataReader;
 use Splicewire\Beam\Webhooks\Data\EventCatalogData;
 use Splicewire\Beam\Webhooks\Http\HookEventCatalogController;
 
@@ -58,6 +61,39 @@ class ParticleMounter
      * @var array<string, class-string>
      */
     protected array $bindingClaims = [];
+
+    /** Active relative path segments, used to scope default names on particle child mounts. */
+    protected array $relativeNameSegments = [];
+
+    protected int $relativeMountDepth = 0;
+
+    /** @var array<int, true> */
+    protected array $explicitRelativeHookEvents = [];
+
+    public function isInsideRelativeMount(): bool
+    {
+        return $this->relativeMountDepth > 0;
+    }
+
+    public function relativeNamePrefix(): ?string
+    {
+        return $this->relativeNameSegments === [] ? null : implode('.', $this->relativeNameSegments);
+    }
+
+    public function hasNonRelativeMount(Router $router, string $resourceKey): bool
+    {
+        $meta = app(RouteMetadataReader::class);
+
+        foreach ($router->getRoutes() as $route) {
+            if ($meta->resourceKey($route) === $resourceKey
+                && ! isset($route->defaults[ParticleController::RELATIVE])
+                && SubSurface::of($route) !== SubSurface::DISCOVERY) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /**
      * Every app-global route-parameter claim made by a relative mount, `binding => model class`.
@@ -101,6 +137,9 @@ class ParticleMounter
      */
     public function resource(Router $router, string $uri, string $resourceKey, array $options = []): void
     {
+        if (! $this->isInsideRelativeMount()) {
+            $this->removeRelativeHookEventsWhenParentAppears($router, $resourceKey);
+        }
         $only = $options['only'] ?? $this->declaredVerbs($resourceKey);
         // The route-name stem IS the resource key, verbatim — kebab, no transliteration.
         // api-surface-coherence 104: this was `str_replace('-', '_', $resourceKey)`, and that one
@@ -162,7 +201,11 @@ class ParticleMounter
         // two-segment `hooks/events` tail is not swallowable by `{uri}/{id}` in any case.
         // Hooks already has the root catalog; a scoped copy would be hooks/hooks/events.
         if ($options['hookEvents'] ?? ($resourceKey !== 'hooks')) {
-            $this->resourceHookEvents($router, $resourceKey, $uri, $name);
+            $hookRoute = $this->resourceHookEvents($router, $resourceKey, $uri, $name);
+
+            if ($this->isInsideRelativeMount() && ($options['_relativeHookEventsExplicit'] ?? false)) {
+                $this->explicitRelativeHookEvents[spl_object_id($hookRoute)] = true;
+            }
         }
 
         if (in_array('index', $only, true)) {
@@ -473,19 +516,10 @@ class ParticleMounter
      *   boot inside route registration, and a boot-time throw is the shape that took a host down on
      *   2026-08-25 (AGENTS.md carries the rule).
      *
-     * ## A Closure `$via` makes the route table uncacheable
+     * ## `via` must survive route:cache
      *
-     * `$via` lands in the route DEFAULTS, and `route:cache` serializes defaults. A relation-name string
-     * survives that; a Closure does not — `route:cache` dies on it. The sibling rendering mount
-     * (dissolved by particle-operation-surface 13) disciplined against exactly this in its own docblock
-     * ("per-route config rides `->defaults()` as a plain serializable array with NO closures, so the
-     * table survives `route:cache`"), and this macro was the one place that broke the rule.
-     *
-     * Ticket 51 §2 settled it against a green `route:cache` rather than against reasoning: **the
-     * Closure form is a documented limitation, not a supported shape.** Prefer the relation-name
-     * string. Where the edge genuinely needs behaviour, ticket 50's `#[ParticleRelative]` gives it a
-     * home — a `public static` convention method on the edge class, whose route default is the edge
-     * CLASS NAME, a serializable reference. `Tests\Particle\RelativeBindingClaimTest` pins both halves.
+     * Route defaults are serialized by `route:cache`; a Closure cannot live there. Use a relation name
+     * or a class-string with public static via(). Inline closures are rejected before route side effects.
      */
     public function relative(
         Router $router,
@@ -495,6 +529,10 @@ class ParticleMounter
         Closure $routes,
         array $options = [],
     ): void {
+        if ($via instanceof Closure) {
+            throw new InvalidArgumentException('Particle relative via must be a relation-name string or a class-string with public static via(); inline Closure via cannot be loaded after route:cache.');
+        }
+
         $binding = $options['binding'] ?? Str::kebab(class_basename($model));
 
         $this->claimBinding($router, $binding, $model);
@@ -505,7 +543,24 @@ class ParticleMounter
             $beforeIds[spl_object_id($existing)] = true;
         }
 
-        $router->group(['prefix' => "{$uri}/{{$binding}}"], $routes);
+        $segments = array_values(array_filter(
+            explode('/', trim($uri, '/')),
+            fn (string $segment): bool => $segment !== '' && ! preg_match('/^\{[^}]+\}$/', $segment),
+        ));
+        $segmentCount = count($segments);
+        if ($segments !== []) {
+            array_push($this->relativeNameSegments, ...$segments);
+        }
+        $this->relativeMountDepth++;
+
+        try {
+            $router->group(['prefix' => "{$uri}/{{$binding}}"], $routes);
+        } finally {
+            if ($segmentCount > 0) {
+                array_splice($this->relativeNameSegments, -$segmentCount);
+            }
+            $this->relativeMountDepth--;
+        }
 
         foreach ($router->getRoutes()->getRoutes() as $route) {
             if (isset($beforeIds[spl_object_id($route)])) {
@@ -527,13 +582,11 @@ class ParticleMounter
             // the controller resolves a parent, and it is the wrong one. Checking RELATIVE alone is
             // sufficient — the three defaults are written together and there is no path that sets one
             // without the others.
-            if (isset($route->defaults[ParticleController::RELATIVE])) {
-                continue;
+            if (! isset($route->defaults[ParticleController::RELATIVE])) {
+                $route->defaults(ParticleController::RELATIVE, $binding);
+                $route->defaults(ParticleController::RELATIVE_MODEL, $model);
+                $route->defaults(ParticleController::VIA, $via);
             }
-
-            $route->defaults(ParticleController::RELATIVE, $binding);
-            $route->defaults(ParticleController::RELATIVE_MODEL, $model);
-            $route->defaults(ParticleController::VIA, $via);
         }
     }
 
@@ -730,7 +783,7 @@ class ParticleMounter
         string $at = '',
         ?string $names = null,
         array $middleware = [],
-    ): void {
+    ): RouteInstance {
         $prefix = $at === '' ? 'hooks/events' : rtrim($at, '/').'/hooks/events';
 
         // An EMPTY `$names` says the enclosing route group already names this surface; `null` (nothing
@@ -747,5 +800,27 @@ class ParticleMounter
         }
 
         $route->beam()->returns(EventCatalogData::class);
+
+        return $route;
+    }
+
+    protected function removeRelativeHookEventsWhenParentAppears(Router $router, string $resourceKey): void
+    {
+        $meta = app(RouteMetadataReader::class);
+        $replacement = new RouteCollection;
+
+        foreach ($router->getRoutes() as $route) {
+            $isRelativeHook = isset($route->defaults[ParticleController::RELATIVE])
+                && $meta->resourceKey($route) === $resourceKey
+                && SubSurface::of($route) === SubSurface::EVENTS;
+
+            if ($isRelativeHook && ! isset($this->explicitRelativeHookEvents[spl_object_id($route)])) {
+                continue;
+            }
+
+            $replacement->add($route);
+        }
+
+        $router->setRoutes($replacement);
     }
 }
