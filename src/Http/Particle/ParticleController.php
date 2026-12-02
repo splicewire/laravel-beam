@@ -783,9 +783,11 @@ class ParticleController extends Controller
         // Request the subject port deliberately refuses.
         // ADR-0230 / EP-34: addressing an id (including through a relation) must not bypass
         // the same guest population boundary used by the list endpoint.
-        $query = app(ParticleListQuery::class)->publicScoped($query, $resource, $request ?? app(Request::class));
+        $request ??= app(Request::class);
+        $query = app(ParticleListQuery::class)->publicScoped($query, $resource, $request);
 
-        return (new ResourceRecordLookup)->within($resource, $query, $id);
+        // The scope receives the same route realm the list hands it, so list and record agree.
+        return (new ResourceRecordLookup)->within($resource, $query, $id, realm: ParticleListQuery::routeRealm($request));
     }
 
     /**

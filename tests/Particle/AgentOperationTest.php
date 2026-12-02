@@ -292,7 +292,7 @@ class AgentCustomSubject implements \Splicewire\Beam\Particle\Subject\ResolvesOp
         return true;
     }
 
-    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor): ?object
+    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor, ?string $realm = null): ?object
     {
         return null;
     }

@@ -120,7 +120,7 @@ class ColumnSubject implements ResolvesOperationSubject
     /**
      * @param  array<string, mixed>  $parameters
      */
-    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor): ?object
+    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor, ?string $realm = null): ?object
     {
         $id = $parameters['id'] ?? null;
 
@@ -131,7 +131,7 @@ class ColumnSubject implements ResolvesOperationSubject
 
             if ($backing instanceof QueriesRecords) {
                 return ($this->lookup ?? new ResourceRecordLookup)
-                    ->forOperation($resource, $backing->query([]), $id, $this->column);
+                    ->forOperation($resource, $backing->query([]), $id, $this->column, $realm);
             }
         }
 

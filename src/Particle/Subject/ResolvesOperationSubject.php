@@ -91,6 +91,8 @@ interface ResolvesOperationSubject
      *
      * @param  array<string, mixed>  $parameters  the transport's parameter bag, keyed by name
      * @param  mixed  $actor  the acting principal, from the transport's `ActorPort` — null is legitimate
+     * @param  string|null  $realm  the realm a declared `scope` receives, as the list hands it: the route's own
+     *                              `realm` default, never a client parameter; null on a transport with no route
      */
-    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor): ?object;
+    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor, ?string $realm = null): ?object;
 }

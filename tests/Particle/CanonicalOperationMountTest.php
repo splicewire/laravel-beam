@@ -64,7 +64,7 @@ class CanonicalOperationSubject implements ResolvesOperationSubject
         return true;
     }
 
-    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor): ?object
+    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor, ?string $realm = null): ?object
     {
         return (object) ['id' => (string) $parameters['id']];
     }

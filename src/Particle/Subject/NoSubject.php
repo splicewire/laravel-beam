@@ -44,7 +44,7 @@ class NoSubject implements ResolvesOperationSubject
     /**
      * @param  array<string, mixed>  $parameters
      */
-    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor): ?object
+    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor, ?string $realm = null): ?object
     {
         return null;
     }

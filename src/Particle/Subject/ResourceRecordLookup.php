@@ -30,6 +30,11 @@ use Splicewire\Beam\Routing\RecordKey;
  * admission from the operation's own authority contract. The fallback is deliberately fail-closed:
  * an unsplit resource never loses its existing scope merely because an operation addresses it.
  *
+ * Either scope receives the caller's `$realm` as its second argument, exactly as the list does
+ * ({@see \Splicewire\Beam\Particle\ParticleListQuery::routeRealm()}): the realm is the route's own
+ * default, never client input, so the list and the record agree about which rows exist. `null` (no
+ * realm on the route, or no route at all) is the scope's own null branch.
+ *
  * A null `scope`/`routeKey` and an empty `includes` leave the query untouched, so a resource declaring
  * none of the three resolves through exactly the `findOrFail($id)` it always did.
  *
@@ -59,10 +64,16 @@ class ResourceRecordLookup
      * @param  Builder<Model>  $query
      * @param  string|null  $column  the identifier column to match, replacing the resource's `routeKey`;
      *                               `null` ⇒ the resource's own declaration, which is every other caller
+     * @param  string|null  $realm  the route's realm, handed to the scope as its second argument
      */
-    public function within(ParticleResource $resource, Builder $query, string $id, ?string $column = null): Model
-    {
-        return $this->resolve($resource, $query, $id, $column, $resource->scope);
+    public function within(
+        ParticleResource $resource,
+        Builder $query,
+        string $id,
+        ?string $column = null,
+        ?string $realm = null,
+    ): Model {
+        return $this->resolve($resource, $query, $id, $column, $resource->scope, $realm);
     }
 
     /**
@@ -79,10 +90,11 @@ class ResourceRecordLookup
         Builder $query,
         string $id,
         ?string $column = null,
+        ?string $realm = null,
     ): Model {
         $scope = $resource->operationScope ?? $resource->scope;
 
-        return $this->resolve($resource, $query, $id, $column, $scope);
+        return $this->resolve($resource, $query, $id, $column, $scope, $realm);
     }
 
     /** @param Builder<Model> $query */
@@ -92,9 +104,10 @@ class ResourceRecordLookup
         string $id,
         ?string $column,
         ?Closure $scope,
+        ?string $realm,
     ): Model {
         if ($scope !== null) {
-            $query = $scope($query) ?? $query;
+            $query = $scope($query, $realm) ?? $query;
         }
 
         if ($resource->includes !== []) {

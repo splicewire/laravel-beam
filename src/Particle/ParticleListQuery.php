@@ -83,9 +83,21 @@ class ParticleListQuery
 
     public function scoped(Builder $query, ParticleResource $resource, Request $request): Builder
     {
-        $realm = $request->route()?->defaults['realm'] ?? null;
+        $realm = self::routeRealm($request);
 
         return $resource->scope !== null ? (($resource->scope)($query, $realm) ?? $query) : $query;
+    }
+
+    /**
+     * The realm a declared `scope` receives: the matched route's own `realm` default, which the host stamps
+     * where it mounts a realm boundary. Never a query or path parameter, so a client cannot choose it. Every
+     * REST reader of one resource (list, record, operation subject) reads it here, so they agree.
+     */
+    public static function routeRealm(?Request $request): ?string
+    {
+        $realm = $request?->route()?->defaults['realm'] ?? null;
+
+        return is_string($realm) ? $realm : null;
     }
 
     /**
@@ -102,9 +114,7 @@ class ParticleListQuery
             return $query;
         }
 
-        $realm = $request->route()?->defaults['realm'] ?? null;
-
-        return ($resource->publicScope)($query, $realm) ?? $query;
+        return ($resource->publicScope)($query, self::routeRealm($request)) ?? $query;
     }
 
     public function intersect(Builder $query, Builder $scope): Builder

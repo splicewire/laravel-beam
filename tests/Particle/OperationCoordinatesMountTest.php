@@ -393,7 +393,7 @@ class CrewSectionSubject implements ResolvesOperationSubject
         return true;
     }
 
-    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor): ?object
+    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor, ?string $realm = null): ?object
     {
         return (object) ['id' => (string) $parameters['id'], 'section' => (string) $parameters['section']];
     }
@@ -412,7 +412,7 @@ class CrateAndSlotSubject implements ResolvesOperationSubject
         return true;
     }
 
-    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor): ?object
+    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor, ?string $realm = null): ?object
     {
         $crate = $parameters['crate'];
 
@@ -439,7 +439,7 @@ class ConstructionCountingSubject implements ResolvesOperationSubject
         return true;
     }
 
-    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor): ?object
+    public function resolve(ParticleOperation $operation, array $parameters, mixed $actor, ?string $realm = null): ?object
     {
         return null;
     }

@@ -283,7 +283,7 @@ class CarryFixtureSubject implements \Splicewire\Beam\Particle\Subject\ResolvesO
         return true;
     }
 
-    public function resolve(\Splicewire\Beam\Particle\ParticleOperation $operation, array $parameters, mixed $actor): ?object
+    public function resolve(\Splicewire\Beam\Particle\ParticleOperation $operation, array $parameters, mixed $actor, ?string $realm = null): ?object
     {
         return null;
     }

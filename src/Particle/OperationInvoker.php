@@ -154,10 +154,16 @@ class OperationInvoker
         // user, so a port that took one would be resolvable on this transport alone. The actor comes from
         // the caller (HTTP reads its {@see \Splicewire\Beam\Authorization\ActorPort}) rather than
         // `$request->user()` for exactly that reason.
+        //
+        // The scope's realm is the one the REST list hands the same scope: the route's own `realm` default
+        // ({@see ParticleListQuery::routeRealm()}), never a parameter, so a client cannot choose it. It is NOT
+        // `$realm` above, which is the mount's `_particle_frame_realm` for the ability and read guard. A
+        // transport with no route (a DetachedRequest) hands null, the scope's own null branch.
         $model = SubjectResolvers::for($operation)->resolve(
             $operation,
             $parameters,
             $actor,
+            ParticleListQuery::routeRealm($request),
         );
 
         // A validly-signed request is itself a credential (api-surface-coherence ticket 95). Checked
