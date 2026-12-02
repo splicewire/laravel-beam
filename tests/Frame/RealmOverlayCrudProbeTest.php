@@ -25,8 +25,9 @@ use Splicewire\Beam\Tests\TestCase;
  * definition, so an overlay can close a gate but never open one. Both refusals are 405 ActionNotSupported.
  *
  * REST mounts its write verbs from the base declaration when the routes register (ParticleMounter::declaredVerbs()),
- * before any realm is known, and serves them off the base declaration. It is measured here, not changed: a widening
- * overlay cannot open a REST write that the declaration refuses, and a closing overlay does not close one REST serves.
+ * before any realm is known. L4 gates its store, update and destroy on the same rule
+ * (ParticleResourceRegistry::permitsUnderRealm()), so under a realm a closing overlay closes REST too, and a widening
+ * overlay still opens no route.
  */
 class RealmOverlayCrudProbeTest extends TestCase
 {
@@ -157,29 +158,75 @@ class RealmOverlayCrudProbeTest extends TestCase
         $this->deleteJson('/frame/resources/overlay-probe-records/records/'.$record->id)->assertNoContent();
     }
 
-    public function test_rest_writes_follow_the_declaration_under_a_realm(): void
+    /**
+     * Mounts both resources over REST at `/rest/{segment}`, with the realm stamped (or not) as the route default the
+     * host sets at its realm boundary. The realm is never read from the path.
+     */
+    private function mountRest(string $segment, ?string $realm): void
     {
-        // REST computes its write verbs from the base declaration at mount time and serves the base declaration.
-        Route::prefix('rest/{realm}')->group(function (): void {
+        Route::prefix('rest/'.$segment)->name($segment.'.')->group(function (): void {
             Particle::mount('overlay-probe-records', 'overlay-probe-records')->register();
             Particle::mount('overlay-widen-records', 'overlay-widen-records')->register();
         });
+        foreach (Route::getRoutes() as $route) {
+            if ($realm !== null && str_starts_with($route->uri(), 'rest/'.$segment.'/')) {
+                $route->defaults('realm', $realm);
+            }
+        }
         Route::getRoutes()->refreshNameLookups();
+    }
+
+    /** @return array{store: int, update: int, destroy: int} */
+    private function restWrites(string $path, int $id): array
+    {
+        return [
+            'store' => $this->postJson($path, ['name' => 'New'])->status(),
+            'update' => $this->putJson($path.'/'.$id, ['name' => 'After'])->status(),
+            'destroy' => $this->deleteJson($path.'/'.$id)->status(),
+        ];
+    }
+
+    public function test_rest_crud_honours_a_closing_overlay(): void
+    {
+        // L4. Was store 201 under the realm (L3 measurement, 2026-12-02): REST served the base declaration only.
+        $this->mountRest('tenant', 'tenant');
         $record = OverlayProbeRecord::create(['name' => 'Before']);
 
-        // The widening overlay opens nothing: the declaration mounted no write route.
-        $widen = [
-            'store' => $this->postJson('/rest/tenant/overlay-widen-records', ['name' => 'New'])->status(),
-            'update' => $this->putJson('/rest/tenant/overlay-widen-records/'.$record->id, ['name' => 'After'])->status(),
-            'destroy' => $this->deleteJson('/rest/tenant/overlay-widen-records/'.$record->id)->status(),
-        ];
-        $this->assertSame(['store' => 405, 'update' => 405, 'destroy' => 405], $widen);
+        $this->assertSame(
+            ['store' => 405, 'update' => 405, 'destroy' => 405],
+            $this->restWrites('/rest/tenant/overlay-probe-records', $record->id),
+        );
+        $this->postJson('/rest/tenant/overlay-probe-records', ['name' => 'New'])->assertJsonPath('code', 'action_not_supported');
         $this->assertSame('Before', $record->fresh()->name);
+        $this->assertSame(1, OverlayProbeRecord::query()->count());
+    }
 
-        // Recorded 2026-12-02: the closing overlay does not close REST, which never reads an overlay. Named in READY
-        // as the remaining REST/Frame difference; root ruled REST is gated only if it honours a widening overlay.
-        $store = $this->postJson('/rest/tenant/overlay-probe-records', ['name' => 'New'])->status();
-        $this->assertContains($store, [200, 201]);
+    public function test_rest_crud_refuses_a_widening_overlay(): void
+    {
+        // The declaration mounted no write route, and the overlay opens none.
+        $this->mountRest('tenant', 'tenant');
+        $record = OverlayProbeRecord::create(['name' => 'Before']);
+
+        $this->assertSame(
+            ['store' => 405, 'update' => 405, 'destroy' => 405],
+            $this->restWrites('/rest/tenant/overlay-widen-records', $record->id),
+        );
+        $this->assertSame('Before', $record->fresh()->name);
+    }
+
+    public function test_rest_crud_without_a_realm_follows_the_declaration(): void
+    {
+        $this->mountRest('open', null);
+        $record = OverlayProbeRecord::create(['name' => 'Before']);
+
+        $this->assertSame(
+            ['store' => 201, 'update' => 200, 'destroy' => 200],
+            $this->restWrites('/rest/open/overlay-probe-records', $record->id),
+        );
+        $this->assertSame(
+            ['store' => 405, 'update' => 405, 'destroy' => 405],
+            $this->restWrites('/rest/open/overlay-widen-records', $record->id),
+        );
     }
 }
 

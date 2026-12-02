@@ -27,6 +27,7 @@ use Splicewire\Beam\Authorization\RowAuthorization;
 use Splicewire\Beam\Doctor\UngatedResourceReadAudit;
 use Splicewire\Beam\Filters\ResourceFilterDefinition;
 use Splicewire\Beam\Http\Contracts\ResponseEnvelope;
+use Splicewire\Beam\Localization\CodedHttpException;
 use Splicewire\Beam\Localization\CodedNotFoundHttpException;
 use Splicewire\Beam\Localization\CodedValidationException;
 use Splicewire\Beam\Particle\Backing\AcceptsPayloadWrites;
@@ -414,6 +415,7 @@ class ParticleController extends Controller
     protected function createParticle(Request $request, bool $created = false): Responsable
     {
         $resource = $this->particleResource($request);
+        $this->assertRealmWritable($resource, $request, 'store');
         $input = $this->parseInput($resource, $request);
 
         // Relative mount (HTTP-02): create THROUGH the bound relation so the FK is set from the bound parent
@@ -442,6 +444,7 @@ class ParticleController extends Controller
     public function update(Request $request, string $id): Responsable
     {
         $resource = $this->particleResource($request);
+        $this->assertRealmWritable($resource, $request, 'update');
         $input = $this->parseInput($resource, $request);
         $model = $this->findParticle($resource, $this->subjectId($request, $id), $request);
 
@@ -457,6 +460,7 @@ class ParticleController extends Controller
     public function destroy(Request $request, string $id): Responsable
     {
         $resource = $this->particleResource($request);
+        $this->assertRealmWritable($resource, $request, 'destroy');
         $model = $this->findParticle($resource, $this->subjectId($request, $id), $request);
         if ($resource->backing($request) instanceof UsesActorOwnership) {
             abort_if($resource->policy === null, 403);
@@ -472,6 +476,21 @@ class ParticleController extends Controller
     }
 
     // ---- Internals — the seam an extending controller rides for its bespoke actions -----------------
+
+    /**
+     * The realm write gate on REST (particle-graphql-projection 02 L4). {@see ParticleMounter::declaredVerbs()}
+     * mounts the write verbs from the base declaration before any realm is known, so a realm overlay that
+     * closes a write reached the manifest but not this route: under a realm, store answered 201 over a
+     * `readOnly: true` overlay. The rule is Frame's (L3), asked from the one place
+     * ({@see ParticleResourceRegistry::permitsUnderRealm()}): narrow-only, the realm only from the route's
+     * `defaults['realm']`, and the refusal 405 `action_not_supported`. Without a realm nothing changes.
+     */
+    protected function assertRealmWritable(ParticleResource $resource, Request $request, string $action): void
+    {
+        if (! $this->registry->permitsUnderRealm($resource->key, $action, ParticleListQuery::routeRealm($request))) {
+            throw new CodedHttpException(405, ParticleRequestError::ActionNotSupported, ['action' => $action, 'resource' => $resource->key]);
+        }
+    }
 
     /**
      * The resource this controller serves. The inline tier resolves it from the route default + registry;

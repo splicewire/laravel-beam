@@ -703,6 +703,42 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
     }
 
     /**
+     * The realm write gate, narrow-only, that Frame CRUD and REST both ask (particle-graphql-projection 02 L3, L4).
+     *
+     * Under a realm, an action passes only when BOTH the declaration's definition and the realm-bound one permit
+     * it, so a realm overlay can close a gate (`RealmResourceOverride(readOnly: true)`) but never open one
+     * (`readOnly: false` over a read-only declaration). With no realm, or for a key with no registered typed
+     * declaration (an extending controller's own declaration, say), it answers true and the caller's own rule
+     * decides alone. The caller reads the realm from the route's `defaults['realm']`
+     * ({@see ParticleListQuery::routeRealm()}), the source the list scope and the record lookup read.
+     */
+    public function permitsUnderRealm(string $key, string $action, ?string $realm): bool
+    {
+        if ($realm === null) {
+            return true;
+        }
+
+        $resource = $this->lookup($key);
+        if ($resource === null || ! is_string($resource->data)) {
+            return true;
+        }
+
+        return self::permitsAction($this->definition($key), $action)
+            && self::permitsAction($this->definition($key, $realm), $action);
+    }
+
+    /** Whether one definition's gates permit a CRUD action: `store` and anything unnamed ask `creatable`. */
+    public static function permitsAction(ResourceDefinition $definition, string $action): bool
+    {
+        return match ($action) {
+            'destroy' => $definition->deletable,
+            'show' => $definition->showable,
+            'update' => $definition->editable,
+            default => $definition->creatable,
+        };
+    }
+
+    /**
      * Share the realm's declaration projection only during this manifest build.
      *
      * @template T

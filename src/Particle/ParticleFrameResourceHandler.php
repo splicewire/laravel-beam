@@ -538,46 +538,20 @@ class ParticleFrameResourceHandler implements ActorAwareFrameResourceHandler, Fr
      * only when BOTH the declaration's definition and the realm-bound one permit it. Both are needed because an
      * overlay can also open a gate (`readOnly: false` yields `creatable: true` over a declaration that closed it),
      * and a config overlay must not open a transport write that the declaration refuses. The realm comes only
-     * from the route's `defaults['realm']`, the same source the list scope and the record lookup read.
+     * from the route's `defaults['realm']`, the same source the list scope and the record lookup read. The rule
+     * is {@see ParticleResourceRegistry::permitsUnderRealm()}, which REST asks too (L4).
      */
     protected function assertWritable(ResourceDefinition $definition, string $action): void
     {
-        $permitted = self::permits($definition, $action);
+        $resource = $this->resource($definition);
+        $realm = $resource === null ? null : ParticleListQuery::routeRealm($this->contextRequest($resource));
 
-        if ($permitted && ($bound = $this->realmBoundDefinition($definition)) !== null) {
-            $permitted = self::permits($bound, $action);
-        }
+        $permitted = ParticleResourceRegistry::permitsAction($definition, $action)
+            && $this->registry->permitsUnderRealm($definition->key, $action, $realm);
 
         if (! $permitted) {
             throw new CodedHttpException(405, ParticleRequestError::ActionNotSupported, ['action' => $action, 'resource' => $definition->key]);
         }
-    }
-
-    private static function permits(ResourceDefinition $definition, string $action): bool
-    {
-        return match ($action) {
-            'destroy' => $definition->deletable,
-            'show' => $definition->showable,
-            'update' => $definition->editable,
-            default => $definition->creatable,
-        };
-    }
-
-    /**
-     * This resource's definition with the route realm's overlay applied, or null when there is no route realm
-     * or no typed declaration to project. Returns null rather than the base definition, so the caller never
-     * checks the same gate twice.
-     */
-    private function realmBoundDefinition(ResourceDefinition $definition): ?ResourceDefinition
-    {
-        $resource = $this->resource($definition);
-        if ($resource === null || ! is_string($resource->data)) {
-            return null;
-        }
-
-        $realm = ParticleListQuery::routeRealm($this->contextRequest($resource));
-
-        return $realm === null ? null : $this->registry->definition($definition->key, $realm);
     }
 
     /**
