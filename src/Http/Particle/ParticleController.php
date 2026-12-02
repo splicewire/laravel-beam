@@ -358,7 +358,7 @@ class ParticleController extends Controller
         if ($backing instanceof ResolvesRecord && ! ($backing instanceof QueriesRecords)) {
             ResourceReadGuard::forApp()->bindReadContext($resource, $request);
 
-            $filters = (array) $request->input('filter', []);
+            $filters = $this->facets($request);
             $filters['source'] = (string) $request->query('source', '');
             $resolved = $backing->resolve($this->subjectId($request, $id), $filters);
 
