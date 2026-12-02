@@ -530,19 +530,54 @@ class ParticleFrameResourceHandler implements ActorAwareFrameResourceHandler, Fr
      *  - `show` (per-record detail) → `showable`, INDEPENDENT of `editable` (F04 show-independent widening),
      *    defaulting true (readable ⇒ showable) — so a read-only resource (no create/edit/delete) still
      *    serves a detail view. A producer closes it explicitly to make a resource genuinely list-only.
+     *
+     * The realm overlay NARROWS these gates and never widens them (particle-graphql-projection 02 L3). Frame
+     * hands this handler the realm-less definition, so a realm overlay that closes writes
+     * (`RealmResourceOverride(readOnly: true)`) used to reach the manifest the editor draws but not this
+     * gate: the editor showed a read-only resource and the API still answered 200/200/204. A verb now passes
+     * only when BOTH the declaration's definition and the realm-bound one permit it. Both are needed because an
+     * overlay can also open a gate (`readOnly: false` yields `creatable: true` over a declaration that closed it),
+     * and a config overlay must not open a transport write that the declaration refuses. The realm comes only
+     * from the route's `defaults['realm']`, the same source the list scope and the record lookup read.
      */
     protected function assertWritable(ResourceDefinition $definition, string $action): void
     {
-        $permitted = match ($action) {
+        $permitted = self::permits($definition, $action);
+
+        if ($permitted && ($bound = $this->realmBoundDefinition($definition)) !== null) {
+            $permitted = self::permits($bound, $action);
+        }
+
+        if (! $permitted) {
+            throw new CodedHttpException(405, ParticleRequestError::ActionNotSupported, ['action' => $action, 'resource' => $definition->key]);
+        }
+    }
+
+    private static function permits(ResourceDefinition $definition, string $action): bool
+    {
+        return match ($action) {
             'destroy' => $definition->deletable,
             'show' => $definition->showable,
             'update' => $definition->editable,
             default => $definition->creatable,
         };
+    }
 
-        if (! $permitted) {
-            throw new CodedHttpException(405, ParticleRequestError::ActionNotSupported, ['action' => $action, 'resource' => $definition->key]);
+    /**
+     * This resource's definition with the route realm's overlay applied, or null when there is no route realm
+     * or no typed declaration to project. Returns null rather than the base definition, so the caller never
+     * checks the same gate twice.
+     */
+    private function realmBoundDefinition(ResourceDefinition $definition): ?ResourceDefinition
+    {
+        $resource = $this->resource($definition);
+        if ($resource === null || ! is_string($resource->data)) {
+            return null;
         }
+
+        $realm = ParticleListQuery::routeRealm($this->contextRequest($resource));
+
+        return $realm === null ? null : $this->registry->definition($definition->key, $realm);
     }
 
     /**
