@@ -40,6 +40,7 @@ use Splicewire\Beam\Particle\Backing\UsesActorOwnership;
 use Splicewire\Beam\Particle\Backing\WritesRecords;
 use Splicewire\Beam\Particle\Contribution\ContributionProjector;
 use Splicewire\Beam\Particle\Contribution\ResourceContributionRegistry;
+use Splicewire\Beam\Read\Cardinality;
 use Splicewire\Beam\Read\Contracts\ParticleHydrator;
 use Splicewire\Beam\Read\ReadContext;
 use Splicewire\Beam\Read\ResolvedRecordPublicProjector;
@@ -218,7 +219,8 @@ class ParticleFrameResourceHandler implements ActorAwareFrameResourceHandler, Fr
         $this->admitRequirements($definition, 'read', null);
         $rows = [];
         foreach ($fetch($query) as $model) {
-            $rows[] = $this->projectRead($definition, $model);
+            // A list row: its contributions see a LIST read, as REST's index hands them (ParticleController).
+            $rows[] = $this->projectRead($definition, $model, Cardinality::Many);
         }
 
         return array_values($this->enrichProjected($definition, $rows));
@@ -738,7 +740,8 @@ class ParticleFrameResourceHandler implements ActorAwareFrameResourceHandler, Fr
      * folding into the array afterwards would work by coincidence and diverge the moment a contributed
      * slice needed its own serialization.
      */
-    protected function projectRead(ResourceDefinition $definition, Model $model): array
+    /** @param  Cardinality  $cardinality  `Many` for a list row, `One` for a single record */
+    protected function projectRead(ResourceDefinition $definition, Model $model, Cardinality $cardinality = Cardinality::One): array
     {
         $resource = $this->resource($definition);
 
@@ -766,7 +769,7 @@ class ParticleFrameResourceHandler implements ActorAwareFrameResourceHandler, Fr
             return $this->withId($data->toArray(), $model);
         }
 
-        return $this->withId($this->contributed($definition->key, $data, $model)->toArray(), $model);
+        return $this->withId($this->contributed($definition->key, $data, $model, $cardinality)->toArray(), $model);
     }
 
     /**
@@ -777,7 +780,7 @@ class ParticleFrameResourceHandler implements ActorAwareFrameResourceHandler, Fr
      * {@see streamedIndex()} already forwards to a streaming backing, and what carries `filter[period]`
      * to a contribution (the `ReadContext` provably cannot — ticket 05 §A3).
      */
-    protected function contributed(string $key, Data $data, Model $model): Data
+    protected function contributed(string $key, Data $data, Model $model, Cardinality $cardinality = Cardinality::One): Data
     {
         $projector = new ContributionProjector(
             app()->bound(ResourceContributionRegistry::class)
@@ -789,11 +792,14 @@ class ParticleFrameResourceHandler implements ActorAwareFrameResourceHandler, Fr
         $request = $this->contextRequest($resource);
         $filters = (array) $request->input('filter', []);
 
+        $includes = $resource?->includes ?? [];
+        $actor = $this->actorBound ? $this->boundActor : auth()->user();
+
         return $projector->apply(
             $key,
             $data,
             $model,
-            ReadContext::detail($resource?->includes ?? [], $this->actorBound ? $this->boundActor : auth()->user()),
+            $cardinality === Cardinality::Many ? ReadContext::list($includes, $actor) : ReadContext::detail($includes, $actor),
             $filters,
         );
     }

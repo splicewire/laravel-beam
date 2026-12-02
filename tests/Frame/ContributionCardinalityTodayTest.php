@@ -23,9 +23,9 @@ use Splicewire\Beam\Tests\TestCase;
  *
  * A contribution may branch on `$ctx->cardinality` (an aggregate it computes per record on a detail read and skips,
  * or batches, on a list). REST hands a list row `Many` and a record `One`. Frame's projection
- * ({@see \Splicewire\Beam\Particle\ParticleFrameResourceHandler::contributed()}) builds `ReadContext::detail()` for
- * every row it projects, list rows included. Recorded 2026-12-02 on laravel-beam 293a124 (vendored laravel-frame
- * 3b31bc2); measure only.
+ * ({@see \Splicewire\Beam\Particle\ParticleFrameResourceHandler::contributed()}) built `ReadContext::detail()` for
+ * every row it projected, list rows included: `frame_list` was `One`, recorded 2026-12-02 on laravel-beam 293a124
+ * (vendored laravel-frame 3b31bc2). Repaired in the same ticket; `ReadContext::list()` is the record of which is right.
  */
 class ContributionCardinalityTodayTest extends TestCase
 {
@@ -81,7 +81,7 @@ class ContributionCardinalityTodayTest extends TestCase
         // frame_record is null, not a cardinality: an editable resource read by a signed-in actor is shown through
         // its EDIT projection (handler show(), the form pre-fill, by design), which carries no contributions.
         $this->assertSame(
-            ['rest_list' => 'Many', 'rest_record' => 'One', 'frame_list' => 'One', 'frame_record' => null],
+            ['rest_list' => 'Many', 'rest_record' => 'One', 'frame_list' => 'Many', 'frame_record' => null],
             $seen,
         );
     }
