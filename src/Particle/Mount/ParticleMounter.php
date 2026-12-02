@@ -14,7 +14,6 @@ use Splicewire\Beam\Discovery\Data\ResourceDiscoveryData;
 use Splicewire\Beam\Discovery\Http\ResourceDiscoveryController;
 use Splicewire\Beam\Discovery\ResourceDiscoveryAutoMounter;
 use Splicewire\Beam\Discovery\ResourceMount;
-use Splicewire\Beam\Discovery\SubSurface;
 use Splicewire\Beam\Doctor\ParticleSlotCollisionAudit;
 use Splicewire\Beam\Facades\Particle;
 use Splicewire\Beam\Http\Particle\ParticleController;
@@ -30,7 +29,6 @@ use Splicewire\Beam\Particle\ParticleResourceRegistry;
 use Splicewire\Beam\Particle\Subject\SubjectResolvers;
 use Splicewire\Beam\Routing\BeamRouteAction;
 use Splicewire\Beam\Routing\IdConstraint;
-use Splicewire\Beam\Routing\RouteMetadataReader;
 use Splicewire\Beam\Webhooks\Data\EventCatalogData;
 use Splicewire\Beam\Webhooks\Http\HookEventCatalogController;
 
@@ -70,6 +68,9 @@ class ParticleMounter
     /** @var array<int, true> */
     protected array $explicitRelativeHookEvents = [];
 
+    /** @var array<string, array<int, RouteInstance>> */
+    protected array $relativeHookEvents = [];
+
     public function isInsideRelativeMount(): bool
     {
         return $this->relativeMountDepth > 0;
@@ -78,21 +79,6 @@ class ParticleMounter
     public function relativeNamePrefix(): ?string
     {
         return $this->relativeNameSegments === [] ? null : implode('.', $this->relativeNameSegments);
-    }
-
-    public function hasNonRelativeMount(Router $router, string $resourceKey): bool
-    {
-        $meta = app(RouteMetadataReader::class);
-
-        foreach ($router->getRoutes() as $route) {
-            if ($meta->resourceKey($route) === $resourceKey
-                && ! isset($route->defaults[ParticleController::RELATIVE])
-                && SubSurface::of($route) !== SubSurface::DISCOVERY) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -529,9 +515,7 @@ class ParticleMounter
         Closure $routes,
         array $options = [],
     ): void {
-        if ($via instanceof Closure) {
-            throw new InvalidArgumentException('Particle relative via must be a relation-name string or a class-string with public static via(); inline Closure via cannot be loaded after route:cache.');
-        }
+        $this->assertValidVia($via, $model);
 
         $binding = $options['binding'] ?? Str::kebab(class_basename($model));
 
@@ -587,6 +571,32 @@ class ParticleMounter
                 $route->defaults(ParticleController::RELATIVE_MODEL, $model);
                 $route->defaults(ParticleController::VIA, $via);
             }
+        }
+    }
+
+    /** Validate the serialized route value before the app-global route binding is claimed. */
+    protected function assertValidVia(string|Closure $via, string $model): void
+    {
+        if ($via instanceof Closure) {
+            throw new InvalidArgumentException('Particle relative via must be a relation-name string or a class-string with public static via(); inline Closure via cannot be loaded after route:cache.');
+        }
+
+        if (class_exists($via)) {
+            if (! method_exists($via, 'via')) {
+                throw new InvalidArgumentException("Particle relative via class [{$via}] must define public static via().");
+            }
+
+            $method = new \ReflectionMethod($via, 'via');
+
+            if (! $method->isPublic() || ! $method->isStatic()) {
+                throw new InvalidArgumentException("Particle relative via class [{$via}] must define public static via().");
+            }
+
+            return;
+        }
+
+        if (! method_exists($model, $via) || ! (new \ReflectionMethod($model, $via))->isPublic()) {
+            throw new InvalidArgumentException("Particle relative via relation [{$via}] is not a public method on model [{$model}].");
         }
     }
 
@@ -801,20 +811,31 @@ class ParticleMounter
 
         $route->beam()->returns(EventCatalogData::class);
 
+        if ($this->isInsideRelativeMount()) {
+            $id = spl_object_id($route);
+            $this->relativeHookEvents[$resource][$id] = $route;
+        }
+
         return $route;
     }
 
     protected function removeRelativeHookEventsWhenParentAppears(Router $router, string $resourceKey): void
     {
-        $meta = app(RouteMetadataReader::class);
+        $tracked = $this->relativeHookEvents[$resourceKey] ?? [];
+        $remove = array_filter(
+            $tracked,
+            fn (RouteInstance $route, int $id): bool => ! isset($this->explicitRelativeHookEvents[$id]),
+            ARRAY_FILTER_USE_BOTH,
+        );
+
+        if ($remove === []) {
+            return;
+        }
+
         $replacement = new RouteCollection;
 
         foreach ($router->getRoutes() as $route) {
-            $isRelativeHook = isset($route->defaults[ParticleController::RELATIVE])
-                && $meta->resourceKey($route) === $resourceKey
-                && SubSurface::of($route) === SubSurface::EVENTS;
-
-            if ($isRelativeHook && ! isset($this->explicitRelativeHookEvents[spl_object_id($route)])) {
+            if (isset($remove[spl_object_id($route)])) {
                 continue;
             }
 
@@ -822,5 +843,6 @@ class ParticleMounter
         }
 
         $router->setRoutes($replacement);
+        $this->relativeHookEvents[$resourceKey] = array_intersect_key($tracked, $this->explicitRelativeHookEvents);
     }
 }

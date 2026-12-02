@@ -4,6 +4,7 @@ namespace Splicewire\Beam\Discovery;
 
 use Illuminate\Routing\Route;
 use Illuminate\Routing\Router;
+use Splicewire\Beam\Http\Particle\ParticleController;
 use Splicewire\Beam\Http\Particle\ParticleOperationController;
 use Splicewire\Beam\Routing\RouteMetadataReader;
 
@@ -68,9 +69,7 @@ class ResourceMountMap
         foreach ($this->router->getRoutes() as $route) {
             $resource = $this->meta->resourceKey($route);
 
-            if ($resource !== null
-                && ! isset($route->defaults[\Splicewire\Beam\Http\Particle\ParticleController::RELATIVE])
-                && SubSurface::of($route) !== SubSurface::DISCOVERY) {
+            if ($resource !== null && $this->isFlatCrudRoute($route, $resource)) {
                 $hasParentMount[$resource] = true;
             }
         }
@@ -84,8 +83,7 @@ class ResourceMountMap
 
             // A relative-only resource still needs discovery. Once a flat mount exists, relative
             // exposures add no second discovery surface.
-            if (isset($route->defaults[\Splicewire\Beam\Http\Particle\ParticleController::RELATIVE])
-                && isset($hasParentMount[$resource])) {
+            if (isset($route->defaults[ParticleController::RELATIVE]) && isset($hasParentMount[$resource])) {
                 continue;
             }
 
@@ -125,6 +123,25 @@ class ResourceMountMap
         }
 
         return $mounts;
+    }
+
+    public function hasFlatMount(string $resourceKey): bool
+    {
+        foreach ($this->router->getRoutes() as $route) {
+            if ($this->isFlatCrudRoute($route, $resourceKey)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** One shared definition of a flat resource owner: only its CRUD surface counts, never operations. */
+    protected function isFlatCrudRoute(Route $route, string $resourceKey): bool
+    {
+        return ! isset($route->defaults[ParticleController::RELATIVE])
+            && $this->meta->resourceKey($route) === $resourceKey
+            && SubSurface::of($route) === SubSurface::CRUD;
     }
 
     /**

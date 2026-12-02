@@ -16,6 +16,7 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use RuntimeException;
 use Rushing\LaravelDataSchemasScribe\Attributes\QueryFromData;
 use Schemastud\Frame\Data\ResourceQueryData;
@@ -547,12 +548,22 @@ class ParticleController extends Controller
      * `newRelativeModel()` must NOT see a class name: it treats a string as a relation and would call
      * `$parent->{Edge::class}()`.
      *
-     * Class strings without `via()` stay relation names. Unknown relation names fail at use.
+     * Registration validates class scopes and relation names before their string is stamped.
      */
     protected function resolveVia(string|Closure $via): string|Closure
     {
-        if (! class_exists($via) || ! method_exists($via, 'via')) {
+        if (! class_exists($via)) {
             return $via;
+        }
+
+        if (! method_exists($via, 'via')) {
+            throw new InvalidArgumentException("Particle relative via class [{$via}] must define public static via().");
+        }
+
+        $method = new \ReflectionMethod($via, 'via');
+
+        if (! $method->isPublic() || ! $method->isStatic()) {
+            throw new InvalidArgumentException("Particle relative via class [{$via}] must define public static via().");
         }
 
         return Closure::fromCallable([$via, 'via']);

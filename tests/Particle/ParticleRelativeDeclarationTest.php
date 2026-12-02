@@ -102,6 +102,14 @@ class ParticleRelativeDeclarationTest extends TestCase
         $this->assertSame(VesselCrateRelative::class, $edge->declaredBy);
     }
 
+    public function test_attribute_with_null_via_requires_a_static_via_method(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('public static via');
+
+        Particle::relatives('vessels', [VesselMissingViaRelative::class]);
+    }
+
     public function test_a_parents_edges_are_a_one_step_branch_read_rather_than_a_scan(): void
     {
         // What the dotted key bought, and the read `Particle::relatives($parent)` runs. `crates` is the
@@ -319,6 +327,9 @@ class VesselCrateRelative {}
     idConstraint: 'uuid',
 )]
 class DepotCrateRelative {}
+
+#[ParticleRelative(child: 'crates', of: 'vessels', model: Vessel::class)]
+class VesselMissingViaRelative {}
 
 /** The behavioural edge — no `via:`, a `public static via()` instead. */
 #[ParticleRelative(

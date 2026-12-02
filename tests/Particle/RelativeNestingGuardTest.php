@@ -3,6 +3,7 @@
 namespace Splicewire\Beam\Tests\Particle;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -113,11 +114,30 @@ class NestingAlbum extends Model
     public $timestamps = false;
 
     protected $fillable = ['slug'];
+
+    public function discs(): HasMany
+    {
+        return $this->hasMany(NestingDisc::class);
+    }
 }
 
 class NestingDisc extends Model
 {
     protected $table = 'discs';
+
+    public $timestamps = false;
+
+    protected $fillable = ['slug'];
+
+    public function tracks(): HasMany
+    {
+        return $this->hasMany(NestingTrack::class);
+    }
+}
+
+class NestingTrack extends Model
+{
+    protected $table = 'tracks';
 
     public $timestamps = false;
 

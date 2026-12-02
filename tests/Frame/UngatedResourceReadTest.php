@@ -14,8 +14,8 @@ use Rushing\DataFilters\Facades\DataFilter;
 use Rushing\DataFilters\Registry\ResourceDefinition as FilterDefinition;
 use Schemastud\Frame\Contracts\ResourceAccessGate;
 use Schemastud\Frame\FrameServiceProvider;
-use Schemastud\Frame\Registry\NavMetadata;
 use Schemastud\Frame\Registry\FormMode;
+use Schemastud\Frame\Registry\NavMetadata;
 use Schemastud\Frame\Registry\ResourceDefinition;
 use Splicewire\Beam\Authorization\AuthenticatedReadPolicy;
 use Splicewire\Beam\Authorization\ResourceReadGuard;
@@ -29,6 +29,7 @@ use Splicewire\Beam\Realm\RealmEntitlementResourceGate;
 use Splicewire\Beam\Tests\Fixtures\ReadGuard\BareGadgetQuery;
 use Splicewire\Beam\Tests\Fixtures\ReadGuard\Gadget;
 use Splicewire\Beam\Tests\Fixtures\ReadGuard\GadgetData;
+use Splicewire\Beam\Tests\Fixtures\ReadGuard\GadgetParentScope;
 use Splicewire\Beam\Tests\Fixtures\ReadGuard\OwnedGadgetQuery;
 use Splicewire\Beam\Tests\TestCase;
 
@@ -280,7 +281,7 @@ class UngatedResourceReadTest extends TestCase
         $this->declare();
         DataFilter::registry()->registerDefinition(new FilterDefinition('gadgets', GadgetData::class, BareGadgetQuery::class, Gadget::class));
         DataFilter::registry()->registerDefinition(new FilterDefinition('gadgets-variant', GadgetData::class, BareGadgetQuery::class, Gadget::class, 'gadgets'));
-        Particle::relative('parents', Gadget::class, fn (Gadget $parent) => Gadget::query()->where('user_id', $parent->user_id), function (): void {
+        Particle::relative('parents', Gadget::class, via: GadgetParentScope::class, routes: function (): void {
             Particle::mount('gadgets')->only(['index'])->register();
         });
 

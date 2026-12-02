@@ -4,6 +4,7 @@ namespace Splicewire\Beam\Particle\Mount;
 
 use Closure;
 use Illuminate\Routing\Router;
+use Splicewire\Beam\Discovery\ResourceMountMap;
 use Splicewire\Beam\Http\Particle\ParticleController;
 use Splicewire\Beam\Particle\ParticleOperation;
 use Splicewire\Beam\Particle\ParticleOperationRegistry;
@@ -208,7 +209,7 @@ class PendingParticleMount
             // Auto catalogs belong to a resource mount. Relative-only resources keep their catalog;
             // explicit hookEvents(true) remains an intentional override.
             if (! isset($this->options['hookEvents'])
-                && $this->mounter->hasNonRelativeMount($this->router, $this->resourceKey)) {
+                && app(ResourceMountMap::class)->hasFlatMount($this->resourceKey)) {
                 $this->options['hookEvents'] = false;
             }
 

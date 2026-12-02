@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -17,6 +18,7 @@ use Rushing\DataFilters\Operators\Exact;
 use Rushing\DataFilters\Query\ResourceQuery;
 use Spatie\LaravelData\Data;
 use Splicewire\Beam\Facades\Particle;
+use Splicewire\Beam\Particle\Mount\ParticleMounter;
 use Splicewire\Beam\Particle\OperationKind;
 use Splicewire\Beam\Particle\ParticleOperation;
 use Splicewire\Beam\Particle\ParticleOperationRegistry;
@@ -210,6 +212,12 @@ class ParticleRelativeMountTest extends TestCase
 
         $compiled = unserialize(serialize(Route::getRoutes()->compile()));
         Route::setCompiledRoutes($compiled);
+
+        $router = Route::getFacadeRoot();
+        $binders = new \ReflectionProperty(Router::class, 'binders');
+        $binders->setValue($router, []);
+        $this->app->forgetInstance(ParticleMounter::class);
+        $this->assertSame([], $binders->getValue($router), 'A cached deployment has no route-file binders.');
 
         $album = Album::where('title', 'Vacation')->firstOrFail();
         $sunset = Photo::where('caption', 'sunset')->firstOrFail();

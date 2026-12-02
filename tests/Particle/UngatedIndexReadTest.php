@@ -18,6 +18,7 @@ use Splicewire\Beam\Particle\ParticleResourceRegistry;
 use Splicewire\Beam\Tests\Fixtures\ReadGuard\BareGadgetQuery;
 use Splicewire\Beam\Tests\Fixtures\ReadGuard\Gadget;
 use Splicewire\Beam\Tests\Fixtures\ReadGuard\GadgetData;
+use Splicewire\Beam\Tests\Fixtures\ReadGuard\GadgetParentScope;
 use Splicewire\Beam\Tests\Fixtures\ReadGuard\GadgetPolicy;
 use Splicewire\Beam\Tests\Fixtures\ReadGuard\OwnedGadgetQuery;
 use Splicewire\Beam\Tests\TestCase;
@@ -169,7 +170,7 @@ class UngatedIndexReadTest extends TestCase
     public function test_a_relative_mount_lists_through_its_parent_and_is_not_denied(): void
     {
         $this->declare();
-        Particle::relative('parents', Gadget::class, fn (Gadget $parent) => Gadget::query()->where('user_id', $parent->user_id), function (): void {
+        Particle::relative('parents', Gadget::class, via: GadgetParentScope::class, routes: function (): void {
             Particle::mount('gadgets')->only(['index'])->register();
         });
 
@@ -180,7 +181,7 @@ class UngatedIndexReadTest extends TestCase
     public function test_a_relative_mount_asks_a_scoped_token_for_the_childs_read_name(): void
     {
         $this->declare();
-        Particle::relative('parents', Gadget::class, fn (Gadget $parent) => Gadget::query()->where('user_id', $parent->user_id), function (): void {
+        Particle::relative('parents', Gadget::class, via: GadgetParentScope::class, routes: function (): void {
             Particle::mount('gadgets')->only(['index'])->register();
         });
 

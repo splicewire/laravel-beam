@@ -3,6 +3,7 @@
 namespace Splicewire\Beam\Tests\Particle;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Log;
@@ -157,6 +158,42 @@ class RelativeBindingClaimTest extends TestCase
         $this->assertSame($routesBefore, Route::getRoutes()->getRoutes());
         $this->assertSame($claimsBefore, app(ParticleMounter::class)->bindingClaims());
     }
+
+    public function test_a_class_via_without_a_via_method_is_rejected_before_side_effects(): void
+    {
+        $routesBefore = Route::getRoutes()->getRoutes();
+        $claimsBefore = app(ParticleMounter::class)->bindingClaims();
+
+        try {
+            Particle::relative('vaults', Vault::class, via: RelativeScopeWithoutVia::class, routes: function (): void {
+                Route::get('probe', fn () => 'ok');
+            });
+            $this->fail('A class-string via without public static via() must be refused.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertStringContainsString('must define public static via()', $exception->getMessage());
+        }
+
+        $this->assertSame($routesBefore, Route::getRoutes()->getRoutes());
+        $this->assertSame($claimsBefore, app(ParticleMounter::class)->bindingClaims());
+    }
+
+    public function test_an_unknown_relation_name_is_rejected_before_side_effects(): void
+    {
+        $routesBefore = Route::getRoutes()->getRoutes();
+        $claimsBefore = app(ParticleMounter::class)->bindingClaims();
+
+        try {
+            Particle::relative('vaults', Vault::class, via: 'missingRelation', routes: function (): void {
+                Route::get('probe', fn () => 'ok');
+            });
+            $this->fail('An unknown relation name must be refused.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertStringContainsString('is not a public method', $exception->getMessage());
+        }
+
+        $this->assertSame($routesBefore, Route::getRoutes()->getRoutes());
+        $this->assertSame($claimsBefore, app(ParticleMounter::class)->bindingClaims());
+    }
 }
 
 class Vault extends Model
@@ -171,6 +208,16 @@ class Vault extends Model
     {
         return 'slug';
     }
+
+    public function lockers(): HasMany
+    {
+        return $this->hasMany(Locker::class);
+    }
+
+    public function spares(): HasMany
+    {
+        return $this->hasMany(Locker::class);
+    }
 }
 
 class Locker extends Model
@@ -180,4 +227,11 @@ class Locker extends Model
     public $timestamps = false;
 
     protected $fillable = ['slug'];
+
+    public function lockers(): HasMany
+    {
+        return $this->hasMany(self::class);
+    }
 }
+
+class RelativeScopeWithoutVia {}

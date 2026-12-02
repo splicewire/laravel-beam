@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 use Splicewire\Beam\Discovery\ResourceDiscoveryAutoMounter;
 use Splicewire\Beam\Facades\Particle;
 use Splicewire\Beam\Http\Particle\ParticleController;
+use Splicewire\Beam\Http\Particle\ParticleOperationController;
 use Splicewire\Beam\Tests\TestCase;
 
 class RelativeMountRouteCacheTest extends TestCase
@@ -125,11 +126,35 @@ class RelativeMountRouteCacheTest extends TestCase
             static fn ($route): string => (string) $route->getName(),
         )->all());
     }
+
+    public function test_ops_only_registration_does_not_own_relative_catalogs(): void
+    {
+        Route::post('market-extensions/archive', fn () => 'ok')
+            ->defaults(ParticleOperationController::RESOURCE, 'market-extensions')
+            ->defaults(ParticleOperationController::NAME, 'archive');
+
+        Particle::relative('sellers', RelativeMountSeller::class, via: 'extensions', routes: function (): void {
+            Particle::mount('market-extensions', 'market-extensions')->only(['show'])->register();
+        });
+
+        Route::getRoutes()->refreshNameLookups();
+        $this->assertNotNull(Route::getRoutes()->getByName('sellers.market-extensions.hooks.events'));
+
+        app(ResourceDiscoveryAutoMounter::class)->mount();
+
+        Route::getRoutes()->refreshNameLookups();
+        $this->assertNotNull(Route::getRoutes()->getByName('sellers.market-extensions.discovery'));
+    }
 }
 
 class RelativeMountSeller extends Model
 {
     protected $table = 'sellers';
+
+    public function extensions(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(self::class);
+    }
 }
 
 class RelativeMountSellerScope
