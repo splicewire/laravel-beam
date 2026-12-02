@@ -10,6 +10,7 @@ use Schemastud\DataSchemas\Generators\Generator;
 use Splicewire\Beam\Collections\CollectionBacking;
 use Splicewire\Beam\Filters\FilterQuerySelection;
 use Splicewire\Beam\Filters\ResourceFilterDefinition;
+use Splicewire\Beam\Http\Particle\ParticleOperationController;
 use Splicewire\Beam\Localization\CodedValidationException;
 use Splicewire\Beam\Particle\Backing\QueriesRecords;
 use Splicewire\Beam\Particle\Contribution\ContributionProjector;
@@ -89,13 +90,14 @@ class ParticleListQuery
     }
 
     /**
-     * The realm a declared `scope` receives: the matched route's own `realm` default, which the host stamps
-     * where it mounts a realm boundary. Never a query or path parameter, so a client cannot choose it. Every
-     * REST reader of one resource (list, record, operation subject) reads it here, so they agree.
+     * The realm a declared `scope` receives: the matched route's own realm default
+     * ({@see ParticleOperationController::REALM}), which `inRealm()` or the host stamps where it mounts a realm
+     * boundary. Never a query or path parameter, so a client cannot choose it. Every REST reader of one resource
+     * (list, record, operation subject) reads it here, so they agree.
      */
     public static function routeRealm(?Request $request): ?string
     {
-        $realm = $request?->route()?->defaults['realm'] ?? null;
+        $realm = $request?->route()?->defaults[ParticleOperationController::REALM] ?? null;
 
         return is_string($realm) ? $realm : null;
     }

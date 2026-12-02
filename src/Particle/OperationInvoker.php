@@ -156,9 +156,9 @@ class OperationInvoker
         // `$request->user()` for exactly that reason.
         //
         // The scope's realm is the one the REST list hands the same scope: the route's own `realm` default
-        // ({@see ParticleListQuery::routeRealm()}), never a parameter, so a client cannot choose it. It is NOT
-        // `$realm` above, which is the mount's `_particle_frame_realm` for the ability and read guard. A
-        // transport with no route (a DetachedRequest) hands null, the scope's own null branch.
+        // ({@see ParticleListQuery::routeRealm()}), never a parameter, so a client cannot choose it. Over HTTP it
+        // is the same key as `$realm` above (particle-graphql-projection 02 L5). A transport with no route (a
+        // DetachedRequest) hands null, the scope's own null branch.
         $model = SubjectResolvers::for($operation)->resolve(
             $operation,
             $parameters,

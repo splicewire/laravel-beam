@@ -54,8 +54,12 @@ class ParticleOperationController extends Controller
 
     public const NAME = '_particle_op_name';
 
-    /** Optional realm identity stamped by a multi-realm mount. */
-    public const REALM = '_particle_frame_realm';
+    /**
+     * The route default that names a mount's realm: the one key every reader takes it from (the list scope, the record
+     * lookup, the write gate, the ability and read guards). A builder mount stamps it from `inRealm()`, and a host
+     * stamps the same key at its realm boundary, so both mean the same thing (particle-graphql-projection 02 L5).
+     */
+    public const REALM = 'realm';
 
     /** Optional mount-local map from a declared ability to the ability this route enforces. */
     public const ABILITY_OVERRIDES = '_particle_ability_overrides';

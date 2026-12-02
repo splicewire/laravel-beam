@@ -113,7 +113,7 @@ class ResourceReadGuard
         $defaults = ($request?->route() instanceof Route) ? $request->route()->defaults : [];
         $realm ??= is_string($defaults[ParticleOperationController::REALM] ?? null)
             ? $defaults[ParticleOperationController::REALM]
-            : (is_string($defaults['realm'] ?? null) ? $defaults['realm'] : null);
+            : null;
         $routeOverrides = $defaults[ParticleOperationController::ABILITY_OVERRIDES] ?? null;
         if (($defaults[ParticleController::RESOURCE] ?? null) === $resource->key
             && ($defaults[ParticleOperationController::REALM] ?? null) === 'tenant'
