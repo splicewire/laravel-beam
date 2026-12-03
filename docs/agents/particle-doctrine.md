@@ -642,3 +642,5 @@ borrowing it makes the audits harder to write and the term less useful to the ne
 ## Shared Data-declared particle storage
 
 ActorOwnedParticleBacking stays the per-user default. WorkspaceSharedParticleBacking and CentralParticleBacking select shared ownership by backing type, without a discriminator on ParticleResource. Declare an explicit write ability and SharedParticleAccess read policy; reads check the same ability, and no mode grants guests access. Workspace identity comes from TenancyContext, never the request payload. Central storage uses its central connection even with a tenant initialized. The generator offers --ownership=actor|workspace|central and requires --write-ability for shared modes. These types reuse the existing schema and write pipeline; envelope fields remain server-managed.
+
+Classify ownership with `BackingResolver::ownershipModeOf()`, which returns `?ParticleOwnershipMode`; never test `is_a()` against backing classes directly.

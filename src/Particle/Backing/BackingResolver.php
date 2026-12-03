@@ -85,6 +85,33 @@ class BackingResolver
     }
 
     /**
+     * The ownership mode a `backing:` slot will have, decided statically.
+     *
+     * This intentionally mirrors {@see hasCapability()}: class-string backings are inspected by type,
+     * never resolved through the container, because concrete backings may need request-scoped dependencies.
+     *
+     * @param  ResourceBacking|class-string  $backing
+     */
+    public function ownershipModeOf(ResourceBacking|string $backing): ?ParticleOwnershipMode
+    {
+        $backingClass = $backing instanceof ResourceBacking ? $backing::class : $backing;
+
+        if (is_a($backingClass, CentralParticleBacking::class, true)) {
+            return ParticleOwnershipMode::Central;
+        }
+
+        if (is_a($backingClass, WorkspaceSharedParticleBacking::class, true)) {
+            return ParticleOwnershipMode::Workspace;
+        }
+
+        if (is_a($backingClass, ActorOwnedParticleBacking::class, true)) {
+            return ParticleOwnershipMode::Actor;
+        }
+
+        return null;
+    }
+
+    /**
      * The model a `backing:` slot backs, or null when it backs no single model.
      *
      * ⚠️ Unlike {@see hasCapability()} this RESOLVES a class-string backing, because
