@@ -268,11 +268,13 @@ class GroupRegistry implements Gated, RecordsRegistrants, Registry
     }
 
     /**
-     * The whole chain. `$resourceKey` is what the route declares (read it with
-     * `BeamRouteAction::resourceKey()`); null for a route that declares nothing.
+     * Resolves in order: the declared resource group, the first declared URI glob,
+     * then a group guessed from the URI. `$resourceKey` is what the route declares
+     * (read it with `BeamRouteAction::resourceKey()`); null for a route that declares nothing.
      *
-     * Never returns null: rung 4 always produces something. Use {@see has()} on the returned key — or
-     * {@see isDeclared()} — to tell a declared group from a guessed one.
+     * Never returns null. {@see has()} and {@see isDeclared()} report only whether
+     * the returned key is registered; a URI guess can have a key that is registered,
+     * so they do not identify which resolution step produced the group.
      */
     public function resolveRoute(?string $resourceKey, string $uri): ApiGroup
     {
@@ -287,7 +289,7 @@ class GroupRegistry implements Gated, RecordsRegistrants, Registry
         return $this->guessFromUri($uri);
     }
 
-    /** Whether this group came off a declaration rather than the rung-4 guess. */
+    /** Whether this group's key is registered; a URI guess can have a registered key. */
     public function isDeclared(ApiGroup $group): bool
     {
         return $this->has($group->key);
