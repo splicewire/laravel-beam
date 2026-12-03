@@ -81,7 +81,12 @@ screenshot baseline for each declared flow (record host only — see the command
 determinism gate). Captures land in the gitignored `tests/Browser/Screenshots`, which pest-plugin-browser
 empties at the start of every run; baselines live apart from them in `tests/Browser/baselines`
 (browser-journeys 35). The command refuses a repo that still tracks PNGs under `tests/Browser/screenshots`
-and names the `git mv` that moves them. It runs in two shapes, and the difference is which flows it commits and *where*
+and names the move: restore them (`git restore --worktree -- tests/Browser/screenshots`, since the run-start
+clear may have deleted them), `git mv` each file `git ls-files tests/Browser/screenshots` lists into
+`tests/Browser/baselines/`, and check `git status` before committing. Never `git mv` the directory itself: on a
+case-insensitive volume it is the capture directory too, so untracked captures move with it, and it nests inside
+an existing `tests/Browser/baselines`. PNGs tracked under the capture directory are refused as committed
+captures, to untrack, not move. It runs in two shapes, and the difference is which flows it commits and *where*
 (browser-journeys PRD, tickets 25 and 26):
 
 - **The host pass** — no `--for`/`--into`. Every declared flow with a fresh capture is committed under

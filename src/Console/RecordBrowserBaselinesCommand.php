@@ -139,6 +139,8 @@ class RecordBrowserBaselinesCommand extends Command
         }
 
         if ($captures === []) {
+            $this->warnIfNotRecordHost();
+
             if ($allowedKeys !== null && $registrantSkipped !== []) {
                 $this->components->warn(
                     'No promotable captures declared by '.$this->option('for').' in this run — nothing to record for that package.'
@@ -263,15 +265,18 @@ class RecordBrowserBaselinesCommand extends Command
      *
      *   1. git can be asked about `$gitRoot`. A check that did not look must not read as green, so a target
      *      that is not a work tree (or a git that does not run) exits 1.
-     *   2. The legacy guard: `$gitRoot` tracks no PNG under the pre-35 directory. There is no dual read; the
-     *      operator moves them with `git mv` and commits.
-     *   3. No baseline committed at HEAD is deleted from the work tree, staged or not. This is the hazard
+     *   2. No component of the baseline path is a symbolic link. It runs before every git probe of a path under
+     *      it, because git cannot answer a pathspec beyond one; one pointed at the capture directory would also be
+     *      emptied at each run's start.
+     *   3. The legacy guard: `$gitRoot` tracks no PNG under the pre-35 directory or the capture directory. There is
+     *      no dual read. The message names the directory found: under the old baseline name, restore and `git mv`
+     *      each tracked file (never the directory, which on a case-insensitive volume is the capture directory too);
+     *      under the capture directory, untrack them as committed captures.
+     *   4. No baseline committed at HEAD is deleted from the work tree, staged or not. This is the hazard
      *      ticket 26 met: the plugin's run-start clear deleted tracked baselines and the check exited 0.
      *      `git diff --diff-filter=D HEAD` sees a staged deletion; `git ls-files --deleted` would not. A
      *      repo with no commit has nothing to compare and passes, with a line saying so. A capture with no
      *      baseline yet is not this check's business: it is reported as `new`.
-     *   4. The baseline directory is not a symbolic link (git cannot probe beyond one, and one pointed at the
-     *      capture directory would be emptied at each run's start).
      *   5. The capture directory is gitignored in the app repo, and the baseline directory is not ignored in
      *      `$gitRoot`. The write path refuses on either. `--check` (and any report) warns on the first, so a
      *      developer's Mac still gets its report, and refuses on the second, which hides every baseline.
@@ -289,6 +294,27 @@ class RecordBrowserBaselinesCommand extends Command
             return false;
         }
 
+        // A symlinked baseline directory is refused by name, before any git probe of a path under it. Pointed at
+        // the capture directory it would be emptied by the plugin's run-start clear; pointed anywhere, git cannot
+        // answer a pathspec beyond a symbolic link (it exits 128: the ls-files, diff and ignore probes below),
+        // which would otherwise surface as a misleading "could not ask git". Each component is checked (tests,
+        // tests/Browser, tests/Browser/baselines): a symlinked parent breaks the same probes.
+        $prefix = $gitRoot;
+
+        foreach (explode('/', self::BASELINE_DIR) as $part) {
+            $prefix .= '/'.$part;
+
+            if (is_link($prefix)) {
+                $this->components->error(
+                    "{$prefix} is a symbolic link. Baselines must live in a real directory inside the repo, apart "
+                    .'from the capture directory the browser suite empties at the start of every run, so nothing was '
+                    .'recorded or reported.'
+                );
+
+                return false;
+            }
+        }
+
         $legacy = $this->git($gitRoot, ['ls-files', '-z', '--', ...self::LEGACY_BASELINE_DIRS]);
 
         if ($legacy === null || ! $legacy->successful()) {
@@ -303,12 +329,32 @@ class RecordBrowserBaselinesCommand extends Command
         ));
 
         if ($legacyPngs !== []) {
-            $this->components->error(
-                "{$gitRoot} still tracks ".count($legacyPngs).' baseline PNG(s) under tests/Browser/screenshots. '
-                .'Baselines now live in '.self::BASELINE_DIR.', apart from the directory the browser suite empties '
-                .'at the start of every run. Move them and commit, then run this again: '
-                .'git mv tests/Browser/screenshots '.self::BASELINE_DIR
-            );
+            // Name the directory git actually tracks them under (the index keeps its case). Under the lower-case
+            // pre-35 baseline name they are baselines to move; under the capture directory they are committed
+            // captures, which belong in no baseline directory.
+            foreach (self::LEGACY_BASELINE_DIRS as $dir) {
+                $under = array_filter($legacyPngs, static fn (string $path): bool => str_starts_with($path, $dir.'/'));
+
+                if ($under === []) {
+                    continue;
+                }
+
+                $this->components->error($dir === self::CAPTURE_DIR
+                    ? "{$gitRoot} tracks ".count($under)." PNG(s) under {$dir}, the capture directory the browser "
+                        .'suite empties at the start of every run. Those are committed captures, not baselines. '
+                        ."Untrack them (git rm -r --cached -- {$dir}), ignore /{$dir}/, commit, then run this again."
+                    : "{$gitRoot} still tracks ".count($under)." baseline PNG(s) under {$dir}. Baselines now live in "
+                        .self::BASELINE_DIR.', apart from the directory the browser suite empties at the start of '
+                        .'every run. Move only the tracked files, then run this again: '
+                        ."(1) git restore --worktree -- {$dir}, since the suite's run-start clear may have deleted them; "
+                        .'(2) mkdir -p '.self::BASELINE_DIR.", then git mv each file that git ls-files {$dir} lists into "
+                        .self::BASELINE_DIR.'/ (git ls-files -z '.$dir.' | xargs -0 -I{} git mv {} '.self::BASELINE_DIR.'/); '
+                        .'(3) check that git status shows only renames into '.self::BASELINE_DIR.', then commit. '
+                        .'Do not git mv the directory itself: on a case-insensitive volume it is the capture directory '
+                        .'too, so untracked captures would move with it, and an existing '.self::BASELINE_DIR
+                        .' would get it nested inside.'
+                );
+            }
 
             return false;
         }
@@ -343,20 +389,6 @@ class RecordBrowserBaselinesCommand extends Command
 
                 return false;
             }
-        }
-
-        // A symlinked baseline directory is refused by name. Pointed at the capture directory it would be emptied
-        // by the plugin's run-start clear; pointed anywhere, git cannot answer the ignore probe below (a path
-        // beyond a symbolic link exits 128), which would otherwise surface as a misleading "could not ask git".
-        $baselinePath = $gitRoot.'/'.self::BASELINE_DIR;
-
-        if (is_link($baselinePath)) {
-            $this->components->error(
-                "{$baselinePath} is a symbolic link. Baselines must live in a real directory, apart from the "
-                .'capture directory the browser suite empties at the start of every run, so nothing was recorded or reported.'
-            );
-
-            return false;
         }
 
         $captureIgnored = $this->isIgnored(base_path(), self::CAPTURE_DIR);
@@ -651,6 +683,17 @@ class RecordBrowserBaselinesCommand extends Command
             && $sa['dev'] === $sb['dev'] && $sa['ino'] === $sb['ino'];
     }
 
+    /** Off the record host, say why (the gate's reason, a runner reason code among them) before anything else. */
+    private function warnIfNotRecordHost(): void
+    {
+        if (! $this->isRecordHost()) {
+            $this->components->warn(
+                'Not the designated record host — refusing to write baselines ('.$this->gateReason().
+                '). Reporting drift only; exit unaffected.'
+            );
+        }
+    }
+
     /**
      * COMPARE path (off the record host, or `--check`): byte-compare each fresh capture against its committed
      * baseline, print changed / new / unchanged / stale-refused, and exit 0 — NEVER fail on appearance
@@ -662,12 +705,7 @@ class RecordBrowserBaselinesCommand extends Command
      */
     private function report(array $captures, string $captureDir, string $baselineDir, ?array $manifest): int
     {
-        if (! $this->isRecordHost()) {
-            $this->components->warn(
-                'Not the designated record host — refusing to write baselines ('.$this->gateReason().
-                '). Reporting drift only; exit unaffected.'
-            );
-        }
+        $this->warnIfNotRecordHost();
 
         if ($manifest === null) {
             $this->components->warn(

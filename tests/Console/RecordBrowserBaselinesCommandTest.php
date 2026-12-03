@@ -342,9 +342,56 @@ class RecordBrowserBaselinesCommandTest extends TestCase
         $this->writeManifest(['readings.offering']);
         $this->writeCapture('readings.offering@1280');
 
+        // Review M1: the remedy restores, then moves each tracked file. A directory git mv drags untracked captures
+        // along on a case-insensitive volume, fails after the plugin's clear, and nests into an existing baselines/.
+        // (One substring per write: the whole remedy is one error line.)
         $this->artisan('splicewire:beam:browser:record-baselines', ['--check' => true])
-            ->expectsOutputToContain('git mv tests/Browser/screenshots tests/Browser/baselines')
+            ->expectsOutputToContain('git restore --worktree -- tests/Browser/screenshots')
+            ->doesntExpectOutputToContain('git mv tests/Browser/screenshots tests/Browser/baselines')
             ->assertFailed();
+    }
+
+    public function test_pngs_tracked_under_the_capture_dir_are_named_as_committed_captures(): void
+    {
+        // Review N1: the guard also matches the capture directory. Name the directory found, and do not advise
+        // moving captures into baselines.
+        file_put_contents($this->shots.'/readings.offering@1280.png', 'PNG-captured');
+        $this->git('add', '-f', 'tests/Browser/Screenshots/readings.offering@1280.png');
+        $this->git('commit', '-q', '--no-verify', '-m', 'committed capture');
+        $this->writeManifest(['readings.offering']);
+
+        $this->artisan('splicewire:beam:browser:record-baselines', ['--check' => true])
+            ->expectsOutputToContain('under tests/Browser/Screenshots, the capture directory')
+            ->doesntExpectOutputToContain('git restore --worktree')
+            ->assertFailed();
+    }
+
+    public function test_a_symlinked_parent_of_the_baseline_directory_is_refused_by_name(): void
+    {
+        // Review N2: a symlinked tests/Browser breaks git's ignore probe the same way a symlinked baselines/ does.
+        $real = $this->base.'/elsewhere/Browser';
+        @mkdir(dirname($real), 0775, true);
+        rename($this->base.'/tests/Browser', $real);
+        symlink($real, $this->base.'/tests/Browser');
+        $this->designate(true);
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
+
+        // Laravel's console components print paths under base_path() relative to it, so the link is named
+        // "tests/Browser" here (with --into it would be the absolute path).
+        $this->artisan('splicewire:beam:browser:record-baselines')
+            ->expectsOutputToContain('tests/Browser is a symbolic link')
+            ->assertFailed();
+    }
+
+    public function test_off_the_record_host_with_no_captures_still_names_the_gate_reason(): void
+    {
+        // Review N3: the zero-capture return used to come before the only line that printed the gate's reason.
+        $this->writeManifest([]);
+
+        $this->artisan('splicewire:beam:browser:record-baselines')
+            ->expectsOutputToContain('Not the designated record host')
+            ->assertSuccessful();
     }
 
     /** Tracked-missing, unstaged: a baseline committed at HEAD and deleted from the work tree exits 1 under --check. */
