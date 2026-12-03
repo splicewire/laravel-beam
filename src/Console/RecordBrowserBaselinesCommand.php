@@ -3,6 +3,7 @@
 namespace Splicewire\Beam\Console;
 
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\Process;
 use Rushing\Popcorn\Registries\IsRegistry;
 use Splicewire\Beam\Flows\FlowCatalog;
@@ -12,22 +13,23 @@ use Splicewire\Beam\Testing\FlowOutcome;
 /**
  * `php artisan splicewire:beam:browser:record-baselines` — promote the browser suite's fresh captures
  * into the COMMITTED screenshot baselines (browser-journeys 17). This command is the ONLY writer under
- * `tests/Browser/screenshots` (lower-case); a browser test only ever COMPARES against those baselines
- * and writes its own capture to the gitignored `tests/Browser/Screenshots` (capital S). See
+ * `tests/Browser/baselines`; a browser test only ever COMPARES against those baselines and writes its own
+ * capture to the gitignored `tests/Browser/Screenshots`. See
  * {@see \Splicewire\Beam\Testing\FlowScreenshot} and {@see \Splicewire\Beam\Testing\FlowRun}.
  *
  * PROMOTE-ONLY, two-step. This command does NOT drive the browser — pest-plugin-browser (browser-journeys
- * 10/11) owns capture. The operator runs the Browser suite FIRST (it writes the capital-S captures and the
- * run manifest `flow-results.jsonl`), THEN runs this command to promote those captures. Driving the browser
+ * 10/11) owns capture. The operator runs the Browser suite FIRST (it writes the captures and the run
+ * manifest `flow-results.jsonl`), THEN runs this command to promote those captures. Driving the browser
  * here would duplicate the suite and couple recording to one runner.
  *
- * TWO-DIRECTORY SCHEME (PRD "Committed screenshot baselines", findings 4 + 5):
- *   - `tests/Browser/screenshots/<key>[--<role>]@<width>.png`  — committed baseline (this command writes it).
- *   - `tests/Browser/Screenshots/<same>.png`                   — gitignored fresh capture (the test writes it).
- * macOS is case-insensitive, so the two names are the SAME directory on the record host; the capital-S
- * path is the one pest-plugin-browser writes and `.gitignore` excludes, the lower-case path is the one
- * git tracks. The promote therefore reads a capture and writes the tracked baseline at the same spot —
- * a no-op in bytes when nothing drifted, a tracked diff when it did.
+ * TWO DIRECTORIES (browser-journeys 35):
+ *   - `tests/Browser/baselines/<key>[--<role>]@<width>.png`  — committed baseline (this command writes it).
+ *   - `tests/Browser/Screenshots/<same>.png`                 — gitignored fresh capture (the test writes it).
+ * The names differ by more than case. They used to be `screenshots` and `Screenshots`, which fold to one
+ * directory on a case-insensitive volume (the record host's), and pest-plugin-browser empties its capture
+ * directory at the start of every run, so an ordinary suite run deleted the tracked baselines. Before it reads
+ * captures the command refuses a repo that still tracks PNGs under the old name, a baseline deleted against
+ * HEAD, a capture directory git does not ignore, and a baseline directory git does ignore.
  *
  * RECORD-HOST GATE (done-when 4 + 5 — "a stray run on another Mac cannot overwrite baselines"):
  * writing a baseline requires BOTH
@@ -63,10 +65,28 @@ class RecordBrowserBaselinesCommand extends Command
      */
     private const RUN_WINDOW_SECONDS = 3600;
 
+    /** Where pest-plugin-browser writes captures. The plugin hardcodes it and empties it at each run's start. */
+    private const CAPTURE_DIR = 'tests/Browser/Screenshots';
+
+    /** Where the committed baselines live (browser-journeys 35). Never a case-fold of {@see CAPTURE_DIR}. */
+    private const BASELINE_DIR = 'tests/Browser/baselines';
+
+    /** The pre-35 baseline directory. A repo that still tracks PNGs here must `git mv` them first. */
+    private const LEGACY_BASELINE_DIRS = ['tests/Browser/screenshots', 'tests/Browser/Screenshots'];
+
+    /** Seconds gate A gives the browser runner to print its Chromium revision. A timeout is `node-unavailable`. */
+    private const PROBE_TIMEOUT_SECONDS = 20;
+
+    /** The line key the preload prints its answer under. */
+    private const PROBE_KEY = 'beam_chromium_probe';
+
+    /** @var array{revision: ?string, reason: ?string}|null  gate A's answer, asked once per run */
+    private ?array $chromiumProbe = null;
+
     protected $signature = 'splicewire:beam:browser:record-baselines
         {--flow=* : Limit to these flow keys (default: every declared flow with a fresh capture).}
         {--for= : Keep only flows whose catalog registrant is this package (a composer name, e.g. splicewire/beam-accounts). A PACKAGE reference run; default (unset) commits every declared flow — the host pass. A key two packages both declare is kept for EACH, so it is committed into both their repos, never guessed.}
-        {--into= : Write the committed baselines into THIS repo root (its tests/Browser/screenshots) instead of the running app base path; fresh captures are still read from the app base path. Requires --for. Default (unset) writes under the running app — the host pass.}
+        {--into= : Write the committed baselines into THIS repo root (its tests/Browser/baselines) instead of the running app base path; fresh captures are still read from the app base path. Requires --for. Default (unset) writes under the running app — the host pass.}
         {--check : Never write; report what WOULD change and exit 0. This is also forced off the record host.}';
 
     protected $description = 'Promote the browser suite\'s fresh captures into the committed screenshot baselines (record host only).';
@@ -77,7 +97,7 @@ class RecordBrowserBaselinesCommand extends Command
         // here and wrote them. Only the committed-baseline DESTINATION (and the git repo its drift is
         // reported in) moves with --into; a package reference run reads the host's captures and writes
         // the package's own repo.
-        $captureDir = base_path('tests/Browser/Screenshots');   // gitignored, the test writes here (capital S)
+        $captureDir = base_path(self::CAPTURE_DIR);   // gitignored; the test writes here
 
         // Resolve the target repo + registrant filter from --into/--for. Fail-closed: a mistyped package
         // or a missing target repo refuses rather than silently writing the wrong (or no) baselines.
@@ -89,8 +109,15 @@ class RecordBrowserBaselinesCommand extends Command
 
         [$baselineDir, $gitRoot, $allowedKeys] = $target;
 
-        $manifest = $this->readManifest($captureDir);
         $writing = ! $this->option('check') && $this->isRecordHost();
+
+        // The repo checks run in both modes, before any capture is read: each one names a state in which a
+        // report would mislead and a write would do damage.
+        if (! $this->repoIsSound($gitRoot, $writing)) {
+            return self::FAILURE;
+        }
+
+        $manifest = $this->readManifest($captureDir);
 
         if ($manifest === null && $writing) {
             $this->components->error(
@@ -222,12 +249,173 @@ class RecordBrowserBaselinesCommand extends Command
         }
 
         $baselineDir = $into !== null
-            ? $into.'/tests/Browser/screenshots'
-            : base_path('tests/Browser/screenshots');
+            ? $into.'/'.self::BASELINE_DIR
+            : base_path(self::BASELINE_DIR);
 
         $gitRoot = $into ?? base_path();
 
         return [$baselineDir, $gitRoot, $allowedKeys];
+    }
+
+    /**
+     * The repo checks (browser-journeys 35), run in both modes before any capture is read. False means one
+     * of them refused and has said why. In order:
+     *
+     *   1. git can be asked about `$gitRoot`. A check that did not look must not read as green, so a target
+     *      that is not a work tree (or a git that does not run) exits 1.
+     *   2. The legacy guard: `$gitRoot` tracks no PNG under the pre-35 directory. There is no dual read; the
+     *      operator moves them with `git mv` and commits.
+     *   3. No baseline committed at HEAD is deleted from the work tree, staged or not. This is the hazard
+     *      ticket 26 met: the plugin's run-start clear deleted tracked baselines and the check exited 0.
+     *      `git diff --diff-filter=D HEAD` sees a staged deletion; `git ls-files --deleted` would not. A
+     *      repo with no commit has nothing to compare and passes, with a line saying so. A capture with no
+     *      baseline yet is not this check's business: it is reported as `new`.
+     *   4. The baseline directory is not a symbolic link (git cannot probe beyond one, and one pointed at the
+     *      capture directory would be emptied at each run's start).
+     *   5. The capture directory is gitignored in the app repo, and the baseline directory is not ignored in
+     *      `$gitRoot`. The write path refuses on either. `--check` (and any report) warns on the first, so a
+     *      developer's Mac still gets its report, and refuses on the second, which hides every baseline.
+     */
+    private function repoIsSound(string $gitRoot, bool $writing): bool
+    {
+        $inside = $this->git($gitRoot, ['rev-parse', '--is-inside-work-tree']);
+
+        if ($inside === null || ! $inside->successful() || trim($inside->output()) !== 'true') {
+            $this->components->error(
+                "Could not ask git about {$gitRoot}: it is not a git work tree, or git did not run. The check for "
+                .'deleted baselines did not run, so nothing was recorded or reported.'
+            );
+
+            return false;
+        }
+
+        $legacy = $this->git($gitRoot, ['ls-files', '-z', '--', ...self::LEGACY_BASELINE_DIRS]);
+
+        if ($legacy === null || ! $legacy->successful()) {
+            $this->components->error("Could not list the files git tracks in {$gitRoot}, so nothing was recorded or reported.");
+
+            return false;
+        }
+
+        $legacyPngs = array_values(array_filter(
+            explode("\0", $legacy->output()),
+            static fn (string $path): bool => str_ends_with(strtolower($path), '.png'),
+        ));
+
+        if ($legacyPngs !== []) {
+            $this->components->error(
+                "{$gitRoot} still tracks ".count($legacyPngs).' baseline PNG(s) under tests/Browser/screenshots. '
+                .'Baselines now live in '.self::BASELINE_DIR.', apart from the directory the browser suite empties '
+                .'at the start of every run. Move them and commit, then run this again: '
+                .'git mv tests/Browser/screenshots '.self::BASELINE_DIR
+            );
+
+            return false;
+        }
+
+        $head = $this->git($gitRoot, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+
+        if ($head === null) {
+            $this->components->error("Could not ask git for HEAD in {$gitRoot}. The check for deleted baselines did not run.");
+
+            return false;
+        }
+
+        if (! $head->successful()) {
+            $this->components->info("{$gitRoot} has no commit yet, so there is no committed baseline to check against.");
+        } else {
+            $deleted = $this->git($gitRoot, ['diff', '--name-only', '--diff-filter=D', 'HEAD', '--', self::BASELINE_DIR]);
+
+            if ($deleted === null || ! $deleted->successful()) {
+                $this->components->error("git diff did not run in {$gitRoot}. The check for deleted baselines did not run.");
+
+                return false;
+            }
+
+            $missing = array_values(array_filter(array_map('trim', explode("\n", $deleted->output()))));
+
+            if ($missing !== []) {
+                $this->components->error(
+                    count($missing).' baseline(s) committed at HEAD are deleted from the work tree. Restore them '
+                    .'(git restore --staged --worktree -- '.self::BASELINE_DIR.') or commit the deletion if it was '
+                    .'meant. Deleted: '.implode(', ', $missing)
+                );
+
+                return false;
+            }
+        }
+
+        // A symlinked baseline directory is refused by name. Pointed at the capture directory it would be emptied
+        // by the plugin's run-start clear; pointed anywhere, git cannot answer the ignore probe below (a path
+        // beyond a symbolic link exits 128), which would otherwise surface as a misleading "could not ask git".
+        $baselinePath = $gitRoot.'/'.self::BASELINE_DIR;
+
+        if (is_link($baselinePath)) {
+            $this->components->error(
+                "{$baselinePath} is a symbolic link. Baselines must live in a real directory, apart from the "
+                .'capture directory the browser suite empties at the start of every run, so nothing was recorded or reported.'
+            );
+
+            return false;
+        }
+
+        $captureIgnored = $this->isIgnored(base_path(), self::CAPTURE_DIR);
+        $baselineIgnored = $this->isIgnored($gitRoot, self::BASELINE_DIR);
+
+        if ($baselineIgnored !== false) {
+            $this->components->error($baselineIgnored === null
+                ? "Could not ask git whether {$gitRoot} ignores ".self::BASELINE_DIR.', so nothing was recorded or reported.'
+                : "{$gitRoot} ignores ".self::BASELINE_DIR.', so no baseline written there could be committed. '
+                    .'Remove the ignore rule that matches it (git check-ignore -v '.self::BASELINE_DIR.'/x.png names it).');
+
+            return false;
+        }
+
+        if ($captureIgnored !== true) {
+            $why = $captureIgnored === null
+                ? 'Could not ask git whether the app repo ignores '.self::CAPTURE_DIR.'.'
+                : 'The app repo does not ignore '.self::CAPTURE_DIR.', so a capture could be committed by mistake. '
+                    .'Add /'.self::CAPTURE_DIR.'/ to its .gitignore.';
+
+            if ($writing) {
+                $this->components->error($why.' Refusing to record.');
+
+                return false;
+            }
+
+            $this->components->warn($why);
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether git in `$cwd` ignores a path under `$dir` (one probe file name; it need not exist). Null when git
+     * could not answer (not a work tree, or git did not run).
+     */
+    private function isIgnored(string $cwd, string $dir): ?bool
+    {
+        $result = $this->git($cwd, ['check-ignore', '--quiet', '--', $dir.'/.beam-ignore-probe.png']);
+
+        return match ($result?->exitCode()) {
+            0 => true,
+            1 => false,
+            default => null,
+        };
+    }
+
+    /**
+     * Run git in `$cwd`; null when the process could not start or did not finish.
+     *
+     * @param  list<string>  $args
+     */
+    private function git(string $cwd, array $args): ?ProcessResult
+    {
+        try {
+            return Process::path($cwd)->timeout(30)->run(['git', ...$args]);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -416,21 +604,12 @@ class RecordBrowserBaselinesCommand extends Command
             $src = $captureDir.'/'.$c['name'].'.png';
             $dst = $baselineDir.'/'.$c['name'].'.png';
 
-            // On a case-INSENSITIVE record volume the capture dir and the baseline dir fold to ONE physical file, so
-            // the fresh capture ALREADY IS the committed baseline — count it structurally, without a self-copy that
-            // PHP's same-file guard would reject anyway. The fold is detected by DEVICE+INODE identity, not realpath():
-            // on macOS realpath() preserves the requested case ('…/Screenshots/x' vs '…/screenshots/x') and so does
-            // NOT reveal the fold, but the two paths resolve to one inode. A FIRST-TIME baseline (dst not yet created)
-            // or a case-SENSITIVE volume (src and dst are DISTINCT files) is NOT the same file, so it falls through to
-            // a real copy that is VERIFIED: a failed move must fail closed, never be reported as promoted — that would
-            // be the RegistryKey silent-success class again, on the actual target host.
-            if ($this->isSameFile($src, $dst)) {
-                $promoted++;
-
-                continue;
-            }
-
-            if (! @copy($src, $dst)) {
+            // With distinct directory names a capture and its baseline are never one file. If they are (a symlinked
+            // or re-folded baseline directory), the plugin's next run-start clear would delete the baseline, so this
+            // fails closed rather than counting it. The test is DEVICE+INODE identity: macOS realpath() keeps the
+            // requested case and cannot reveal a fold. Every real copy is VERIFIED: a failed write is never reported
+            // as promoted (the RegistryKey silent-success class, browser-journeys 17).
+            if ($this->isSameFile($src, $dst) || ! @copy($src, $dst)) {
                 $failed[] = $c['name'];
 
                 continue;
@@ -442,7 +621,8 @@ class RecordBrowserBaselinesCommand extends Command
         if ($failed !== []) {
             $this->components->error(
                 count($failed).' capture(s) could not be written to the committed baseline — NOT promoted. '
-                .'Check the baseline directory is writable, then re-record. Failed: '.implode(', ', $failed)
+                .'Check the baseline directory is writable and is not the capture directory, then re-record. Failed: '
+                .implode(', ', $failed)
             );
 
             return self::FAILURE;
@@ -455,9 +635,8 @@ class RecordBrowserBaselinesCommand extends Command
     }
 
     /**
-     * Whether two paths are the SAME physical file (same device + inode) — the reliable fold test on a
-     * case-insensitive volume, where realpath() keeps the requested case and cannot tell. False if either
-     * path is absent (e.g. a first-time baseline whose $b does not exist yet) or the two are distinct files.
+     * Whether two paths are the SAME physical file (same device + inode), which realpath() cannot reveal on a
+     * case-insensitive volume. False if either path is absent (e.g. a first-time baseline) or they are distinct.
      */
     private function isSameFile(string $a, string $b): bool
     {
@@ -559,9 +738,9 @@ class RecordBrowserBaselinesCommand extends Command
     /**
      * (A, Chromium leg) the EXACT lock-pinned Chromium revision is installed.
      *
-     * Resolves the revision the committed Playwright install pins — the `chromium` entry's `revision` in
-     * the installed `playwright-core` browsers registry, itself pinned by the app's committed JS lock — and
-     * asserts the matching `chromium-<revision>` browser directory is present in a Playwright browsers root.
+     * Asks the host's browser runner which revision it launches ({@see probeChromium()}); the installed
+     * Playwright is itself pinned by the app's committed JS lock. Then asserts the matching
+     * `chromium-<revision>` browser directory is present in a Playwright browsers root.
      * An arch-twin (Darwin+arm64) carrying a DIFFERENT Chromium revision therefore fails (A) and cannot
      * promote divergent baselines. Fails closed: an unresolvable registry or a missing exact revision dir is
      * NOT a record host.
@@ -584,36 +763,91 @@ class RecordBrowserBaselinesCommand extends Command
     }
 
     /**
-     * The exact Chromium revision the committed Playwright install pins, read from the resolved
-     * `playwright-core` browsers registry (the `revision` of its `chromium` browser). The installed
-     * Playwright version is itself pinned by the app's committed JS lock, so this is the lock-pinned
-     * revision. Returns null — fail closed — when the registry cannot be resolved or parsed.
+     * The exact Chromium revision the host's browser runner would launch. Null (fail closed) when the runner
+     * cannot answer; {@see probeChromium()} keeps the reason for {@see gateReason()}.
      */
     private function pinnedChromiumRevision(): ?string
     {
-        foreach (['playwright-core', 'playwright'] as $pkg) {
-            $registry = base_path("node_modules/{$pkg}/browsers.json");
+        return $this->probeChromium()['revision'];
+    }
 
-            if (! is_file($registry)) {
-                continue;
-            }
+    /**
+     * Gate A asks the runner, not fixed paths (browser-journeys 35). It starts `./node_modules/.bin/playwright`
+     * from base_path(), the command and directory pest-plugin-browser itself uses, with NODE_OPTIONS extended
+     * (never replaced) by `--require` of the preload beam ships in `resources/playwright/`. Node loads the
+     * preload before the runner's own script; it follows that install's declared chain to `playwright-core`
+     * one link at a time, prints the `chromium` revision from its `browsers.json` as one JSON line, and exits
+     * before the runner's code runs. So a pnpm isolated install (a shell shim, symlinked packages) answers
+     * with the revision the runner really uses, and an unrelated top-level `playwright-core` cannot answer
+     * for it. Fixed paths did neither: on a pnpm host `node_modules/playwright-core` does not exist.
+     *
+     * Each failure has a reason code: `runner-missing`, `node-unavailable` (the process did not start, the
+     * shell could not find node, or it ran past {@see PROBE_TIMEOUT_SECONDS}), `runner-unrecognized` (the
+     * runner's package is neither `@playwright/test` nor `playwright`, or no answer came back),
+     * `chain-unresolved` and `browsers-json-unreadable`.
+     *
+     * @return array{revision: ?string, reason: ?string}
+     */
+    private function probeChromium(): array
+    {
+        return $this->chromiumProbe ??= $this->askRunner();
+    }
 
-            $data = json_decode((string) file_get_contents($registry), true);
-
-            if (! is_array($data) || ! is_array($data['browsers'] ?? null)) {
-                continue;
-            }
-
-            foreach ($data['browsers'] as $browser) {
-                if (is_array($browser) && ($browser['name'] ?? null) === 'chromium') {
-                    $revision = $browser['revision'] ?? null;
-
-                    return (is_string($revision) || is_int($revision)) ? (string) $revision : null;
-                }
-            }
+    /** @return array{revision: ?string, reason: ?string} */
+    private function askRunner(): array
+    {
+        if (! is_file(base_path('node_modules/.bin/playwright'))) {
+            return ['revision' => null, 'reason' => 'runner-missing'];
         }
 
-        return null;
+        $existing = getenv('NODE_OPTIONS');
+        $nodeOptions = trim((is_string($existing) ? $existing : '').' --require "'.self::probePreload().'"');
+
+        try {
+            $result = Process::path(base_path())
+                ->env(['NODE_OPTIONS' => $nodeOptions])
+                ->timeout(self::PROBE_TIMEOUT_SECONDS)
+                ->run(['./node_modules/.bin/playwright', '--version']);
+        } catch (\Throwable) {
+            return ['revision' => null, 'reason' => 'node-unavailable'];
+        }
+
+        foreach (preg_split('/\R/', $result->output()) ?: [] as $line) {
+            $row = json_decode(trim($line), true);
+            $answer = is_array($row) ? ($row[self::PROBE_KEY] ?? null) : null;
+
+            if (! is_array($answer)) {
+                continue;
+            }
+
+            $revision = $answer['revision'] ?? null;
+
+            if (is_string($revision) && $revision !== '') {
+                return ['revision' => $revision, 'reason' => null];
+            }
+
+            $error = $answer['error'] ?? null;
+
+            return [
+                'revision' => null,
+                'reason' => in_array($error, ['runner-unrecognized', 'chain-unresolved', 'browsers-json-unreadable'], true)
+                    ? $error
+                    : 'runner-unrecognized',
+            ];
+        }
+
+        // No answer line. 126/127 is the shell failing to run node; anything else ran without the preload
+        // (a wrapper that clears NODE_OPTIONS), which is fail-closed too.
+        return [
+            'revision' => null,
+            'reason' => in_array($result->exitCode(), [126, 127], true) ? 'node-unavailable' : 'runner-unrecognized',
+        ];
+    }
+
+    /** The preload gate A passes to the runner's Node. */
+    public static function probePreload(): string
+    {
+        return dirname(__DIR__, 2).'/resources/playwright/chromium-revision-probe.cjs';
     }
 
     /**
@@ -649,7 +883,10 @@ class RecordBrowserBaselinesCommand extends Command
         if (PHP_OS_FAMILY !== 'Darwin' || php_uname('m') !== 'arm64') {
             $missing[] = 'not macOS/arm64';
         } elseif (! $this->hasPinnedChromium()) {
-            $missing[] = 'no lock-pinned Chromium';
+            $probe = $this->probeChromium();
+            $missing[] = $probe['revision'] === null
+                ? 'no lock-pinned Chromium: '.$probe['reason']
+                : "no lock-pinned Chromium: chromium-{$probe['revision']} is not installed";
         }
 
         if (! $this->designated()) {

@@ -2428,7 +2428,7 @@ class BeamServiceProvider extends PackageServiceProvider implements ChainsTraitM
                 EnvPrefixBaselineCommand::class,
                 // browser-journeys 17: the `browser:` namespace's first command — promote the suite's fresh
                 // captures into the COMMITTED screenshot baselines. The ONLY writer under
-                // `tests/Browser/screenshots`; gated to the single designated record host (determinism
+                // `tests/Browser/baselines` (browser-journeys 35); gated to the single designated record host (determinism
                 // signature + the operator-set marker) so a stray run on an arch-twin cannot overwrite them.
                 RecordBrowserBaselinesCommand::class,
             ]);

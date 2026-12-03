@@ -2,6 +2,7 @@
 
 namespace Splicewire\Beam\Tests\Console;
 
+use Splicewire\Beam\Console\RecordBrowserBaselinesCommand;
 use Splicewire\Beam\Flows\DeclaresFlows;
 use Splicewire\Beam\Flows\FlowCatalog;
 use Splicewire\Beam\Flows\FlowDeclaration;
@@ -10,32 +11,24 @@ use Splicewire\Beam\Testing\FlowOutcome;
 use Splicewire\Beam\Tests\TestCase;
 
 /**
- * browser-journeys 17 — the record command (`splicewire:beam:browser:record-baselines`) genuinely
- * promotes DECLARED-flow captures on the designated record host, gates every other host out of the
- * write path, and honours the manifest staleness guard. These tests EXERCISE the command against a
- * fixture app tree (fresh captures, a run manifest, a pinned-Chromium fixture, the designation marker)
- * — they are not existence assertions.
+ * browser-journeys 17, 25 and 35. The record command (`splicewire:beam:browser:record-baselines`) promotes
+ * DECLARED-flow captures on the designated record host, gates every other host out of the write path, and
+ * honours the manifest staleness guard. These tests EXERCISE the command against a fixture app tree: a git
+ * repo with an initial commit, fresh captures, a run manifest, a real browser-runner layout that gate A asks
+ * through Node, a pinned-Chromium dir, and the designation marker. They are not existence assertions.
  *
- * They are the test that catches — and originally DID catch — the dead declared-flow filter:
- * {@see \Splicewire\Beam\Console\RecordBrowserBaselinesCommand::gatherCaptures()} strict-compared a
- * STRING flow key against `FlowCatalog::keys()`, which returns Stringable `RegistryKey` OBJECTS, so no
- * capture ever matched and the command exited SUCCESS recording nothing. {@see test_promotes_a_declared_flow_capture_on_the_record_host}
- * goes RED against that bug (no capture promoted) and GREEN once the membership check uses `$catalog->has()`.
+ * {@see test_promotes_a_declared_flow_capture_on_the_record_host} is the test that caught the dead
+ * declared-flow filter (a STRING flow key strict-compared against Stringable `RegistryKey` objects, so
+ * nothing was ever promoted).
  *
- * HOST ASSUMPTION (honest): the write-path legs require the command's determinism signature — Darwin +
- * arm64 + a lock-pinned Chromium. The OS/arch leg is the host itself (it is not in-process toggleable),
- * so the class skips off a non-Darwin/arm64 host rather than passing vacuously. The two IN-PROCESS gate
- * legs — the operator DESIGNATION marker and the pinned-Chromium fixture — are driven directly.
+ * browser-journeys 35: captures land in `tests/Browser/Screenshots` and baselines in `tests/Browser/baselines`.
+ * The old baseline name, `tests/Browser/screenshots`, folded onto the capture directory on the case-insensitive
+ * record host, and the plugin's run-start clear deleted tracked baselines. With distinct names every promote is
+ * a real copy into a distinct directory on any volume, so no test needs a case-sensitive scratch volume.
  *
- * CASE-SENSITIVITY NOTE: on the macOS case-insensitive record host, `tests/Browser/Screenshots` (capture)
- * and `tests/Browser/screenshots` (baseline) fold to the SAME inode, so a capture can never BYTE-DIFFER
- * from its baseline there and promote() takes its structural skip-and-count (same device+inode) path — the
- * fold is detected by physical-file identity, since macOS realpath() keeps the requested case and cannot tell. The promote()-specific case-SENSITIVE branches — the real copy() that MOVES bytes into a distinct
- * baseline dir, and the fail-closed guard when that copy() returns false — ARE exercised, by mounting a
- * genuine case-sensitive scratch volume ({@see caseSensitiveBaseOrSkip}); those two tests skip only on a host
- * where such a volume can't be provisioned. The remaining differ-gated branches — staleness layer-3's ABORT
- * (stale AND differs) and `report()`'s changed/new counts — stay outside this suite (not in the amend's narrow
- * scope); every other branch reachable on a case-insensitive host is exercised below, including layer-3's skip.
+ * HOST ASSUMPTION (honest): the write-path legs require the command's determinism signature, Darwin + arm64 +
+ * a lock-pinned Chromium. The OS/arch leg is the host itself and cannot be toggled in-process, so the class
+ * skips off a non-Darwin/arm64 host rather than passing vacuously. Gate A needs `node` and `git` on PATH.
  */
 class RecordBrowserBaselinesCommandTest extends TestCase
 {
@@ -47,15 +40,13 @@ class RecordBrowserBaselinesCommandTest extends TestCase
     /** Mirrors the command's RUN_WINDOW_SECONDS; a capture older than (manifest mtime - this) is stale. */
     private const RUN_WINDOW_SECONDS = 3600;
 
-    private string $base;          // fake app base (drives base_path() via useBasePath)
+    private string $base;          // fake app base and git repo (drives base_path() via setBasePath)
 
-    private string $shots;         // tests/Browser/Screenshots === screenshots on this case-insensitive host
+    private string $shots;         // tests/Browser/Screenshots: captures + run manifest (gitignored)
+
+    private string $baselines;     // tests/Browser/baselines: committed baselines
 
     private string $browsersRoot;  // PLAYWRIGHT_BROWSERS_PATH fixture root
-
-    private ?string $csImage = null;   // a mounted case-SENSITIVE scratch image (distinct-dir tests), detached in tearDown
-
-    private ?string $csMount = null;
 
     protected function setUp(): void
     {
@@ -65,18 +56,19 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             $this->markTestSkipped('record-host gate tests assume the Darwin/arm64 record host (determinism leg A).');
         }
 
-        $this->base = sys_get_temp_dir().'/bj17-rec-'.bin2hex(random_bytes(6));
+        $this->base = sys_get_temp_dir().'/bj35-rec-'.bin2hex(random_bytes(6));
         $this->shots = $this->base.'/tests/Browser/Screenshots';
+        $this->baselines = $this->base.'/tests/Browser/baselines';
         $this->browsersRoot = $this->base.'/.ms-playwright';
 
         @mkdir($this->shots, 0775, true);
         @mkdir($this->browsersRoot.'/chromium-'.self::REV, 0775, true);   // pinned-Chromium leg satisfied by default
-        @mkdir($this->base.'/node_modules/playwright-core', 0775, true);
-        file_put_contents(
-            $this->base.'/node_modules/playwright-core/browsers.json',
-            json_encode(['browsers' => [['name' => 'chromium', 'revision' => self::REV]]]),
-        );
+        $this->hoistedRunner(self::REV);                                   // gate A answers REV by default
         putenv('PLAYWRIGHT_BROWSERS_PATH='.$this->browsersRoot);
+
+        file_put_contents($this->base.'/.gitignore', "/tests/Browser/Screenshots/\n/node_modules/\n/.ms-playwright/\n");
+        $this->git('init', '-q');
+        $this->commitAll('init');
 
         $this->designate(false);                 // off by default; each write-path test opts in
         $this->app->setBasePath($this->base);    // the command reads its dirs off base_path()
@@ -87,18 +79,19 @@ class RecordBrowserBaselinesCommandTest extends TestCase
 
     protected function tearDown(): void
     {
-        $this->designate(false);
-        putenv('PLAYWRIGHT_BROWSERS_PATH');
-        $this->detachCaseSensitive();
-        $this->rrmdir($this->base);
+        if (isset($this->base)) {
+            $this->designate(false);
+            putenv('PLAYWRIGHT_BROWSERS_PATH');
+            @chmod($this->baselines, 0775);
+            $this->rrmdir($this->base);
+        }
 
         parent::tearDown();
     }
 
     /**
-     * THE red→green test. A declared + entered capture is promoted; an undeclared capture and a
-     * non-flow file are ignored. RED under the `in_array(string, [RegistryKey])` bug (gather returns
-     * [], command warns "No promotable captures", nothing promoted); GREEN once membership uses has().
+     * THE red→green test from 17. A declared + entered capture is promoted; an undeclared capture and a
+     * non-flow file are ignored. The baseline lands in the baselines directory, apart from the capture.
      */
     public function test_promotes_a_declared_flow_capture_on_the_record_host(): void
     {
@@ -112,11 +105,39 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->expectsOutputToContain('1 baseline(s) promoted')
             ->assertSuccessful();
 
-        // promote() over the same inode is a safe no-op — the committed baseline is intact, not truncated.
-        $this->assertSame(
-            'PNG-readings.offering@1280',
-            file_get_contents($this->shots.'/readings.offering@1280.png'),
-        );
+        $this->assertSame('PNG-readings.offering@1280', file_get_contents($this->baselines.'/readings.offering@1280.png'));
+        $this->assertFileDoesNotExist($this->baselines.'/teams.unknown@1280.png');
+    }
+
+    /**
+     * Done-when 1 (the beam half): clearing the capture directory the way pest-plugin-browser does at the start
+     * of a run leaves every committed baseline intact. The steps are the plugin's own
+     * (`Pest\Browser\Support\Screenshot::cleanup()`, v4.3.1): unlink every file in `Sliders`, `ImageDiffView` and
+     * the capture directory, then rmdir each.
+     */
+    public function test_the_plugin_clearing_captures_leaves_committed_baselines_intact(): void
+    {
+        $this->designate(true);
+        $this->writeManifest(['readings.offering', 'subscribe.door']);
+        $this->writeCapture('readings.offering@1280');
+        $this->writeCapture('subscribe.door@1280');
+
+        $this->artisan('splicewire:beam:browser:record-baselines')
+            ->expectsOutputToContain('2 baseline(s) promoted')
+            ->assertSuccessful();
+        $this->commitAll('baselines');
+
+        foreach ([$this->shots.'/Sliders', $this->shots.'/ImageDiffView', $this->shots] as $dir) {
+            foreach (glob($dir.'/*') ?: [] as $file) {
+                @unlink($file);
+            }
+            @rmdir($dir);
+        }
+
+        $this->assertDirectoryDoesNotExist($this->shots);
+        $this->assertSame('PNG-readings.offering@1280', file_get_contents($this->baselines.'/readings.offering@1280.png'));
+        $this->assertSame('PNG-subscribe.door@1280', file_get_contents($this->baselines.'/subscribe.door@1280.png'));
+        $this->assertSame('', $this->git('status', '--porcelain'), 'the clear changed nothing git tracks');
     }
 
     /**
@@ -147,14 +168,12 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->assertFailed();
     }
 
-    /**
-     * Staleness layer 3 (reachable half): a capture older than the run window is NOT promoted. Since the
-     * capture and baseline are one inode here it cannot byte-differ, so it is skipped (not aborted) — the
-     * `! fresh` continue branch. (The abort branch needs a case-sensitive volume; see class docblock.)
-     */
-    public function test_stale_capture_is_skipped_not_promoted(): void
+    /** Staleness layer 3, skip half: a capture older than the run window that matches its baseline is not promoted. */
+    public function test_stale_capture_matching_its_baseline_is_skipped_not_promoted(): void
     {
         $this->designate(true);
+        $this->writeBaseline('readings.offering@1280', 'PNG-readings.offering@1280');
+        $this->commitAll('baseline');
         $this->writeManifest(['readings.offering']);                 // manifest mtime ~ now
         $this->writeCapture('readings.offering@1280');
         touch($this->shots.'/readings.offering@1280.png', time() - (self::RUN_WINDOW_SECONDS * 2)); // predates run
@@ -162,6 +181,28 @@ class RecordBrowserBaselinesCommandTest extends TestCase
         $this->artisan('splicewire:beam:browser:record-baselines')
             ->expectsOutputToContain('0 baseline(s) promoted')
             ->assertSuccessful();
+    }
+
+    /**
+     * Staleness layer 3, abort half: a stale capture that DIFFERS from its baseline aborts the whole promote and
+     * writes nothing. Unreachable before 35, when capture and baseline were one inode on the record host.
+     */
+    public function test_stale_capture_that_differs_aborts_the_promote(): void
+    {
+        $this->designate(true);
+        $this->writeBaseline('readings.offering@1280', 'PNG-old');
+        $this->commitAll('baseline');
+        $this->writeManifest(['readings.offering', 'subscribe.door']);
+        $this->writeCapture('readings.offering@1280');
+        $this->writeCapture('subscribe.door@1280');
+        touch($this->shots.'/readings.offering@1280.png', time() - (self::RUN_WINDOW_SECONDS * 2));
+
+        $this->artisan('splicewire:beam:browser:record-baselines')
+            ->expectsOutputToContain('refusing to promote a stale baseline')
+            ->assertFailed();
+
+        $this->assertSame('PNG-old', file_get_contents($this->baselines.'/readings.offering@1280.png'));
+        $this->assertFileDoesNotExist($this->baselines.'/subscribe.door@1280.png');
     }
 
     /**
@@ -178,22 +219,28 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->expectsOutputToContain('Not the designated record host')
             ->expectsOutputToContain('Drift:')
             ->assertSuccessful();
+
+        $this->assertFileDoesNotExist($this->baselines.'/readings.offering@1280.png');
     }
 
     /**
-     * Gate leg A (pinned Chromium): the marker IS set, but the pinned-Chromium revision dir is absent →
-     * the determinism signature fails, so the command refuses to write and reports only, exit 0.
+     * Gate leg A (pinned Chromium): the marker IS set and the runner answers, but that revision's browser dir is
+     * absent → the command refuses to write, names the revision, and reports only, exit 0.
      */
     public function test_without_pinned_chromium_reports_only_and_never_writes(): void
     {
-        $this->designate(true);                          // designation leg B satisfied
-        @rmdir($this->browsersRoot.'/chromium-'.self::REV);  // revision known from browsers.json, dir gone → fail-closed
+        $this->designate(true);
+        @rmdir($this->browsersRoot.'/chromium-'.self::REV);
         $this->writeManifest(['readings.offering']);
         $this->writeCapture('readings.offering@1280');
 
+        // One write carries both the refusal and the reason, and PendingCommand ticks off only one substring
+        // per write, so the reason alone is asserted; the file assertion below proves nothing was written.
         $this->artisan('splicewire:beam:browser:record-baselines')
-            ->expectsOutputToContain('Not the designated record host')
+            ->expectsOutputToContain('chromium-'.self::REV.' is not installed')
             ->assertSuccessful();
+
+        $this->assertFileDoesNotExist($this->baselines.'/readings.offering@1280.png');
     }
 
     /** `--flow` narrows promotion to the named key even when several declared+entered captures are present. */
@@ -209,55 +256,42 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->assertSuccessful();
     }
 
-    /** `--check` never writes, even on the record host — it reports drift and exits 0. */
-    public function test_check_reports_without_writing_on_the_record_host(): void
+    /** `--check` never writes, even on the record host. A capture with no baseline yet is `new`, exit 0. */
+    public function test_check_reports_a_new_capture_without_writing_on_the_record_host(): void
     {
         $this->designate(true);
         $this->writeManifest(['readings.offering']);
         $this->writeCapture('readings.offering@1280');
 
         $this->artisan('splicewire:beam:browser:record-baselines', ['--check' => true])
-            ->expectsOutputToContain('Drift:')
+            ->expectsOutputToContain('1 new')
             ->assertSuccessful();
+
+        $this->assertFileDoesNotExist($this->baselines.'/readings.offering@1280.png');
     }
 
-    /**
-     * DISTINCT-DIR promote (the real copy() path). On a case-SENSITIVE record volume `tests/Browser/Screenshots`
-     * (capture) and `tests/Browser/screenshots` (baseline) are TWO directories, so promote() takes the real
-     * copy()+return-check branch — the branch the fold host can never reach. Here the copy succeeds and the
-     * committed baseline receives the capture bytes. Skips if a case-sensitive volume can't be provisioned.
-     */
-    public function test_promotes_into_a_distinct_baseline_dir_on_a_case_sensitive_volume(): void
+    /** Appearance drift off the record host is informational: a changed baseline still exits 0. */
+    public function test_changed_baseline_off_the_record_host_exits_zero(): void
     {
-        $base = $this->caseSensitiveBaseOrSkip();
-        $this->seedRecordHost($base, ['readings.offering'], ['readings.offering@1280']);
+        $this->writeBaseline('readings.offering@1280', 'PNG-old');
+        $this->commitAll('baseline');
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
 
         $this->artisan('splicewire:beam:browser:record-baselines')
-            ->expectsOutputToContain('1 baseline(s) promoted')
+            ->expectsOutputToContain('1 changed')
             ->assertSuccessful();
-
-        // src and dst are genuinely distinct files here — the baseline must have RECEIVED the capture bytes.
-        $this->assertSame(
-            'PNG-readings.offering@1280',
-            file_get_contents($base.'/tests/Browser/screenshots/readings.offering@1280.png'),
-        );
     }
 
-    /**
-     * DISTINCT-DIR copy FAILURE fails closed (the core of the amend). On a case-SENSITIVE volume with an
-     * unwritable baseline dir, copy() genuinely returns false; the command must NOT report the capture as
-     * promoted and must exit non-zero. RED before the amend (promote() incremented unconditionally and
-     * exited 0, silently reporting a move that never happened); GREEN after (checked copy() → fail-closed).
-     */
-    public function test_copy_failure_is_not_promoted_and_exits_nonzero_on_a_case_sensitive_volume(): void
+    /** A failed copy into the (distinct) baseline dir is not reported as promoted and exits non-zero. */
+    public function test_copy_failure_is_not_promoted_and_exits_nonzero(): void
     {
-        $base = $this->caseSensitiveBaseOrSkip();
-        $this->seedRecordHost($base, ['readings.offering'], ['readings.offering@1280']);
+        $this->designate(true);
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
 
-        // Pre-create the committed baseline dir and make it unwritable so the real copy() fails.
-        $baselineDir = $base.'/tests/Browser/screenshots';
-        @mkdir($baselineDir, 0775, true);
-        chmod($baselineDir, 0500);
+        @mkdir($this->baselines, 0775, true);
+        chmod($this->baselines, 0500);
 
         $this->artisan('splicewire:beam:browser:record-baselines')
             ->doesntExpectOutputToContain('1 baseline(s) promoted')
@@ -265,20 +299,252 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->assertFailed();
     }
 
+    /**
+     * A baseline FILE that is the capture file (same device + inode: here a hard link, as a case-fold would make)
+     * is refused at the copy and never counted as promoted.
+     */
+    public function test_a_baseline_that_is_the_capture_file_fails_closed(): void
+    {
+        $this->designate(true);
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
+        @mkdir($this->baselines, 0775, true);
+        link($this->shots.'/readings.offering@1280.png', $this->baselines.'/readings.offering@1280.png');
+
+        $this->artisan('splicewire:beam:browser:record-baselines')
+            ->doesntExpectOutputToContain('1 baseline(s) promoted')
+            ->expectsOutputToContain('could not be written')
+            ->assertFailed();
+    }
+
+    /** A symlinked baseline directory (here onto the capture dir) is refused by name before anything is read. */
+    public function test_a_symlinked_baseline_directory_is_refused_by_name(): void
+    {
+        $this->designate(true);
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
+        symlink($this->shots, $this->baselines);
+
+        $this->artisan('splicewire:beam:browser:record-baselines')
+            ->expectsOutputToContain('is a symbolic link')
+            ->assertFailed();
+    }
+
+    // ---- browser-journeys 35: the repo checks --------------------------------------------------
+
+    /** The legacy guard: a repo that still tracks a PNG under the old name exits 1 and names the `git mv`. */
+    public function test_a_repo_tracking_the_old_baseline_dir_exits_one_naming_the_git_mv(): void
+    {
+        @mkdir($this->base.'/tests/Browser/screenshots', 0775, true);
+        file_put_contents($this->base.'/tests/Browser/screenshots/readings.offering@1280.png', 'PNG-old');
+        $this->git('add', '-f', 'tests/Browser/screenshots/readings.offering@1280.png');
+        $this->git('commit', '-q', '--no-verify', '-m', 'legacy');
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
+
+        $this->artisan('splicewire:beam:browser:record-baselines', ['--check' => true])
+            ->expectsOutputToContain('git mv tests/Browser/screenshots tests/Browser/baselines')
+            ->assertFailed();
+    }
+
+    /** Tracked-missing, unstaged: a baseline committed at HEAD and deleted from the work tree exits 1 under --check. */
+    public function test_a_deleted_committed_baseline_exits_one_under_check(): void
+    {
+        $this->writeBaseline('readings.offering@1280', 'PNG-readings.offering@1280');
+        $this->commitAll('baseline');
+        unlink($this->baselines.'/readings.offering@1280.png');
+        $this->writeManifest(['subscribe.door']);
+        $this->writeCapture('subscribe.door@1280');
+
+        $this->artisan('splicewire:beam:browser:record-baselines', ['--check' => true])
+            ->expectsOutputToContain('tests/Browser/baselines/readings.offering@1280.png')
+            ->assertFailed();
+    }
+
+    /** Tracked-missing, staged: a deletion already in the index is caught too, on the write path. */
+    public function test_a_staged_deletion_of_a_committed_baseline_exits_one_on_the_write_path(): void
+    {
+        $this->designate(true);
+        $this->writeBaseline('readings.offering@1280', 'PNG-readings.offering@1280');
+        $this->commitAll('baseline');
+        $this->git('rm', '-q', 'tests/Browser/baselines/readings.offering@1280.png');
+        $this->writeManifest(['subscribe.door']);
+        $this->writeCapture('subscribe.door@1280');
+
+        $this->artisan('splicewire:beam:browser:record-baselines')
+            ->expectsOutputToContain('deleted from the work tree')
+            ->assertFailed();
+
+        $this->assertFileDoesNotExist($this->baselines.'/subscribe.door@1280.png');
+    }
+
+    /** When git cannot be asked (the app is not a work tree), the command exits 1 and says the check did not run. */
+    public function test_a_repo_git_cannot_read_exits_one(): void
+    {
+        $this->rrmdir($this->base.'/.git');
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
+
+        $this->artisan('splicewire:beam:browser:record-baselines', ['--check' => true])
+            ->expectsOutputToContain('did not run')
+            ->assertFailed();
+    }
+
+    /** A repo with no commit has nothing to compare: it passes, with a line saying so. */
+    public function test_a_repo_with_no_commit_passes_with_a_line(): void
+    {
+        $this->rrmdir($this->base.'/.git');
+        $this->git('init', '-q');
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
+
+        $this->artisan('splicewire:beam:browser:record-baselines', ['--check' => true])
+            ->expectsOutputToContain('has no commit yet')
+            ->assertSuccessful();
+    }
+
+    /** The write path refuses when the app repo does not ignore the capture directory. */
+    public function test_an_unignored_capture_dir_refuses_on_the_write_path(): void
+    {
+        $this->designate(true);
+        file_put_contents($this->base.'/.gitignore', "/node_modules/\n/.ms-playwright/\n");
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
+
+        $this->artisan('splicewire:beam:browser:record-baselines')
+            ->expectsOutputToContain('does not ignore tests/Browser/Screenshots')
+            ->assertFailed();
+
+        $this->assertFileDoesNotExist($this->baselines.'/readings.offering@1280.png');
+    }
+
+    /** `--check` only warns on an unignored capture directory, so a developer's Mac still gets its report. */
+    public function test_an_unignored_capture_dir_warns_under_check(): void
+    {
+        file_put_contents($this->base.'/.gitignore', "/node_modules/\n/.ms-playwright/\n");
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
+
+        $this->artisan('splicewire:beam:browser:record-baselines', ['--check' => true])
+            ->expectsOutputToContain('does not ignore tests/Browser/Screenshots')
+            ->expectsOutputToContain('Drift:')
+            ->assertSuccessful();
+    }
+
+    /** An ignored baseline directory exits 1 under `--check` too: no baseline written there could be committed. */
+    public function test_an_ignored_baseline_dir_exits_one_under_check(): void
+    {
+        file_put_contents($this->base.'/.gitignore', "/tests/Browser/Screenshots/\n/tests/Browser/baselines/\n", FILE_APPEND);
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
+
+        $this->artisan('splicewire:beam:browser:record-baselines', ['--check' => true])
+            ->expectsOutputToContain('ignores tests/Browser/baselines')
+            ->assertFailed();
+    }
+
+    // ---- browser-journeys 35: gate A asks the runner --------------------------------------------
+
+    /**
+     * A pnpm isolated install: `.bin/playwright` is a shell shim running `@playwright/test/cli.js`, and each
+     * package is a symlink into `.pnpm`. There is no top-level `playwright-core`, so the fixed paths gate A used
+     * to read do not exist. The runner names REV, and its own code never runs.
+     */
+    public function test_gate_a_reads_the_revision_from_a_pnpm_layout(): void
+    {
+        $this->resetRunner();
+        $this->pnpmRunner(self::REV);
+
+        $this->assertGateAnswers('chromium-'.self::REV.' is not installed');
+        $this->assertRunnerCodeNeverRan();
+    }
+
+    /** A hoisted layout: `.bin/playwright` is a symlink to `playwright/cli.js`. */
+    public function test_gate_a_reads_the_revision_from_a_hoisted_layout(): void
+    {
+        $this->assertGateAnswers('chromium-'.self::REV.' is not installed');
+        $this->assertRunnerCodeNeverRan();
+    }
+
+    /**
+     * The pnpm layout plus an unrelated top-level `node_modules/playwright-core` naming another revision (9999).
+     * Resolving `playwright-core` straight from `@playwright/test` would find it; following the declared chain
+     * finds the runner's own. The gate must report REV.
+     */
+    public function test_gate_a_reports_the_runners_revision_not_a_stale_top_level_copy(): void
+    {
+        $this->resetRunner();
+        $this->pnpmRunner(self::REV);
+        $this->package($this->base.'/node_modules/playwright-core', 'playwright-core');
+        $this->browsersJson($this->base.'/node_modules/playwright-core', '9999');
+
+        $this->assertGateAnswers('chromium-'.self::REV.' is not installed');
+    }
+
+    /** Fails closed when `.bin/playwright` is missing. */
+    public function test_gate_a_runner_missing(): void
+    {
+        unlink($this->base.'/node_modules/.bin/playwright');
+
+        $this->assertGateAnswers('no lock-pinned Chromium: runner-missing');
+    }
+
+    /** Fails closed when the runner's `node` cannot start. */
+    public function test_gate_a_node_unavailable(): void
+    {
+        $this->resetRunner();
+        $this->shim('exec /nonexistent/bj35/node "$basedir/../playwright/cli.js" "$@"');
+
+        $this->assertGateAnswers('no lock-pinned Chromium: node-unavailable');
+    }
+
+    /** Fails closed when the runner's package is neither `@playwright/test` nor `playwright`. */
+    public function test_gate_a_runner_unrecognized(): void
+    {
+        $this->resetRunner();
+        $dir = $this->base.'/node_modules/some-other-runner';
+        $this->package($dir, 'some-other-runner');
+        $this->cli($dir);
+        $this->shim('exec node "$basedir/../some-other-runner/cli.js" "$@"');
+
+        $this->assertGateAnswers('no lock-pinned Chromium: runner-unrecognized');
+    }
+
+    /** Fails closed when the chain to `playwright-core` does not resolve. */
+    public function test_gate_a_chain_unresolved(): void
+    {
+        $this->rrmdir($this->base.'/node_modules/playwright-core');
+
+        $this->assertGateAnswers('no lock-pinned Chromium: chain-unresolved');
+    }
+
+    /** Fails closed when `browsers.json` is unreadable. */
+    public function test_gate_a_browsers_json_unreadable(): void
+    {
+        unlink($this->base.'/node_modules/playwright-core/browsers.json');
+
+        $this->assertGateAnswers('no lock-pinned Chromium: browsers-json-unreadable');
+    }
+
+    /** The preload beam ships exists where the command passes it. */
+    public function test_the_preload_ships_with_beam(): void
+    {
+        $this->assertFileExists(RecordBrowserBaselinesCommand::probePreload());
+    }
+
     // ---- browser-journeys 25: registrant filter (--for) + target repo (--into) ------------------
 
     /**
      * `--for=<package>` keeps ONLY flows that package declared; a declared flow owned by ANOTHER package
      * is listed as skipped and never written. `--into=<repo>` writes the committed baseline into that
-     * repo's tree, not the running app base path. Together: a package reference run commits only its own
-     * flows, into its own repo. (A distinct --into dir forces the real copy() even on this fold host.)
+     * repo's tree, not the running app base path.
      */
     public function test_for_filters_to_the_named_registrants_flows_and_into_writes_that_repo(): void
     {
         $this->designate(true);
         $this->app->make(FlowCatalog::class)->declare(Bj25AccountsFlows::class, by: 'splicewire/beam-accounts');
 
-        $into = $this->base.'/accounts-repo';   // distinct path (not the base_path fold) → real copy()
+        $into = $this->base.'/accounts-repo';
         @mkdir($into, 0775, true);
 
         $this->writeManifest(['readings.offering', 'account.security']);
@@ -293,33 +559,24 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->expectsOutputToContain('1 baseline(s) promoted')
             ->assertSuccessful();
 
-        // Written into the TARGET repo (distinct from base_path), and the other package's flow was not.
         $this->assertSame(
             'PNG-account.security@1280',
-            file_get_contents($into.'/tests/Browser/screenshots/account.security@1280.png'),
+            file_get_contents($into.'/tests/Browser/baselines/account.security@1280.png'),
         );
-        $this->assertFileDoesNotExist($into.'/tests/Browser/screenshots/readings.offering@1280.png');
+        $this->assertFileDoesNotExist($into.'/tests/Browser/baselines/readings.offering@1280.png');
     }
 
     /**
-     * THE two-package test (the land row's load-bearing read of the owner ruling): a flow key DECLARED
-     * BY BOTH packages SUPERSEDES — the LATER registrant wins, so the baseline is committed ONLY into
-     * the winning package's repo, never duplicated into the superseded one. `keysBy()` answers the key
-     * for the winner alone (the displaced entry is supersession history, never read), so under
-     * `--for=<winner>` the shared key is kept and under `--for=<superseded>` it is not. Each repo still
-     * receives its OWN exclusive flow and NOT the other's.
-     *
-     * Registration order is pinned HERE by declare() call sequence: accounts declares first, commerce
-     * declares `shared.widget` LAST, so commerce is the later registrant and the winner. (A real host's
-     * order is provider registration order — installed.json then app providers — which is measured,
-     * not asserted; see the land row.)
+     * A flow key DECLARED BY BOTH packages SUPERSEDES: the LATER registrant wins, so the baseline is
+     * committed ONLY into the winning package's repo, never duplicated into the superseded one. Registration
+     * order is pinned here by declare() call sequence: commerce declares `shared.widget` LAST and wins.
      */
     public function test_a_superseded_flow_is_committed_only_into_the_winning_package_repo(): void
     {
         $this->designate(true);
         $catalog = $this->app->make(FlowCatalog::class);
-        $catalog->declare(Bj25AccountsFlows::class, by: 'splicewire/beam-accounts');   // account.security + shared.widget (FIRST → superseded)
-        $catalog->declare(Bj25CommerceFlows::class, by: 'splicewire/beam-commerce');   // commerce.cart   + shared.widget (LAST  → winner)
+        $catalog->declare(Bj25AccountsFlows::class, by: 'splicewire/beam-accounts');   // FIRST → superseded
+        $catalog->declare(Bj25CommerceFlows::class, by: 'splicewire/beam-commerce');   // LAST  → winner
 
         $accountsRepo = $this->base.'/accounts-repo';
         $commerceRepo = $this->base.'/commerce-repo';
@@ -329,10 +586,8 @@ class RecordBrowserBaselinesCommandTest extends TestCase
         $this->writeManifest(['account.security', 'commerce.cart', 'shared.widget']);
         $this->writeCapture('account.security@1280');
         $this->writeCapture('commerce.cart@1280');
-        $this->writeCapture('shared.widget@1280');       // declared by BOTH; commerce wins it
+        $this->writeCapture('shared.widget@1280');
 
-        // Accounts (the SUPERSEDED declarer) → accounts repo gets its exclusive flow ONLY; the shared
-        // key is no longer declared by accounts, so it is skipped, not committed.
         $this->artisan('splicewire:beam:browser:record-baselines', [
             '--for' => 'splicewire/beam-accounts',
             '--into' => $accountsRepo,
@@ -341,7 +596,6 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->expectsOutputToContain('1 baseline(s) promoted')
             ->assertSuccessful();
 
-        // Commerce (the WINNER) → commerce repo gets its exclusive flow AND the superseded shared key.
         $this->artisan('splicewire:beam:browser:record-baselines', [
             '--for' => 'splicewire/beam-commerce',
             '--into' => $commerceRepo,
@@ -349,17 +603,12 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->expectsOutputToContain('2 baseline(s) promoted')
             ->assertSuccessful();
 
-        // The superseded flow is ONLY in the winner's repo — never duplicated into the displaced one.
-        $this->assertFileExists($commerceRepo.'/tests/Browser/screenshots/shared.widget@1280.png');
-        $this->assertFileDoesNotExist($accountsRepo.'/tests/Browser/screenshots/shared.widget@1280.png');
-
-        // Each repo got its OWN exclusive flow...
-        $this->assertFileExists($accountsRepo.'/tests/Browser/screenshots/account.security@1280.png');
-        $this->assertFileExists($commerceRepo.'/tests/Browser/screenshots/commerce.cart@1280.png');
-
-        // ...and NOT the other package's exclusive flow.
-        $this->assertFileDoesNotExist($accountsRepo.'/tests/Browser/screenshots/commerce.cart@1280.png');
-        $this->assertFileDoesNotExist($commerceRepo.'/tests/Browser/screenshots/account.security@1280.png');
+        $this->assertFileExists($commerceRepo.'/tests/Browser/baselines/shared.widget@1280.png');
+        $this->assertFileDoesNotExist($accountsRepo.'/tests/Browser/baselines/shared.widget@1280.png');
+        $this->assertFileExists($accountsRepo.'/tests/Browser/baselines/account.security@1280.png');
+        $this->assertFileExists($commerceRepo.'/tests/Browser/baselines/commerce.cart@1280.png');
+        $this->assertFileDoesNotExist($accountsRepo.'/tests/Browser/baselines/commerce.cart@1280.png');
+        $this->assertFileDoesNotExist($commerceRepo.'/tests/Browser/baselines/account.security@1280.png');
     }
 
     /** `--into` without `--for` fails closed — a target repo must name whose flows it receives. */
@@ -375,7 +624,7 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->expectsOutputToContain('--into names a target repo but --for')
             ->assertFailed();
 
-        $this->assertFileDoesNotExist($into.'/tests/Browser/screenshots/readings.offering@1280.png');
+        $this->assertFileDoesNotExist($into.'/tests/Browser/baselines/readings.offering@1280.png');
     }
 
     /** `--into` naming a path that is not an existing directory fails closed — a typo creates no stray tree. */
@@ -407,14 +656,10 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->assertFailed();
     }
 
-    /**
-     * Off the record host (determinism/designation gate fails), a `--for`/`--into` package run still writes
-     * NOTHING — it reports drift only and exits 0, exactly like the host default (done-when 2: a stray run on
-     * another Mac cannot overwrite baselines, target repo or not).
-     */
+    /** Off the record host a `--for`/`--into` package run still writes NOTHING — it reports drift only, exit 0. */
     public function test_for_into_off_record_host_writes_nothing(): void
     {
-        $this->designate(false);                         // determinism leg A still satisfied by the fixture
+        $this->designate(false);
         $this->app->make(FlowCatalog::class)->declare(Bj25AccountsFlows::class, by: 'splicewire/beam-accounts');
 
         $into = $this->base.'/accounts-repo';
@@ -429,10 +674,121 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->expectsOutputToContain('Not the designated record host')
             ->assertSuccessful();
 
-        $this->assertFileDoesNotExist($into.'/tests/Browser/screenshots/account.security@1280.png');
+        $this->assertFileDoesNotExist($into.'/tests/Browser/baselines/account.security@1280.png');
     }
 
     // ---- fixtures -------------------------------------------------------------------------------
+
+    /**
+     * Run the command designated but without the revision's browser dir, so the off-host message carries gate
+     * A's answer: the revision it read, or the reason it could not.
+     */
+    private function assertGateAnswers(string $expected): void
+    {
+        $this->designate(true);
+        @rmdir($this->browsersRoot.'/chromium-'.self::REV);
+        $this->writeManifest(['readings.offering']);
+        $this->writeCapture('readings.offering@1280');
+
+        $this->artisan('splicewire:beam:browser:record-baselines')
+            ->expectsOutputToContain($expected)
+            ->assertSuccessful();
+
+        $this->assertFileDoesNotExist($this->baselines.'/readings.offering@1280.png');
+    }
+
+    private function assertRunnerCodeNeverRan(): void
+    {
+        $ran = [];
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(
+            $this->base.'/node_modules',
+            \FilesystemIterator::SKIP_DOTS,
+        ));
+
+        foreach ($it as $file) {
+            if ($file->getFilename() === 'RAN') {
+                $ran[] = $file->getPathname();
+            }
+        }
+
+        $this->assertSame([], $ran, "the runner's own code ran");
+    }
+
+    /** A hoisted layout: `playwright` + `playwright-core` at the top, `.bin/playwright` a symlink to the cli. */
+    private function hoistedRunner(string $revision): void
+    {
+        $nm = $this->base.'/node_modules';
+        $this->package($nm.'/playwright', 'playwright');
+        $this->cli($nm.'/playwright');
+        $this->package($nm.'/playwright-core', 'playwright-core');
+        $this->browsersJson($nm.'/playwright-core', $revision);
+        @mkdir($nm.'/.bin', 0775, true);
+        symlink('../playwright/cli.js', $nm.'/.bin/playwright');
+    }
+
+    /** A pnpm isolated layout: packages in `.pnpm`, linked by symlinks; `.bin/playwright` a shell shim. */
+    private function pnpmRunner(string $revision): void
+    {
+        $nm = $this->base.'/node_modules';
+        $store = $nm.'/.pnpm';
+        $test = $store.'/@playwright+test@1.61.1/node_modules/@playwright/test';
+        $pw = $store.'/playwright@1.61.1/node_modules/playwright';
+        $core = $store.'/playwright-core@1.61.1/node_modules/playwright-core';
+
+        $this->package($test, '@playwright/test');
+        $this->cli($test);
+        $this->package($pw, 'playwright');
+        $this->cli($pw);
+        $this->package($core, 'playwright-core');
+        $this->browsersJson($core, $revision);
+
+        symlink('../../playwright@1.61.1/node_modules/playwright', $store.'/@playwright+test@1.61.1/node_modules/playwright');
+        symlink('../../playwright-core@1.61.1/node_modules/playwright-core', $store.'/playwright@1.61.1/node_modules/playwright-core');
+        @mkdir($nm.'/@playwright', 0775, true);
+        symlink('../.pnpm/@playwright+test@1.61.1/node_modules/@playwright/test', $nm.'/@playwright/test');
+
+        $this->shim('exec node "$basedir/../@playwright/test/cli.js" "$@"');
+    }
+
+    private function resetRunner(): void
+    {
+        $this->rrmdir($this->base.'/node_modules');
+    }
+
+    /** `.bin/playwright` as a shell shim (pnpm's shape) whose last line is `$exec`. */
+    private function shim(string $exec): void
+    {
+        $bin = $this->base.'/node_modules/.bin';
+        @mkdir($bin, 0775, true);
+        file_put_contents($bin.'/playwright', "#!/bin/sh\nbasedir=\$(dirname \"\$0\")\n{$exec}\n");
+        chmod($bin.'/playwright', 0755);
+    }
+
+    private function package(string $dir, string $name): void
+    {
+        @mkdir($dir, 0775, true);
+        file_put_contents($dir.'/package.json', (string) json_encode([
+            'name' => $name,
+            'exports' => ['./package.json' => './package.json'],
+        ]));
+    }
+
+    /** A stand-in runner script: if it ever runs it leaves a RAN file and exits 3. */
+    private function cli(string $dir): void
+    {
+        file_put_contents(
+            $dir.'/cli.js',
+            "#!/usr/bin/env node\nrequire('fs').writeFileSync(__dirname + '/RAN', '1');\nprocess.exit(3);\n",
+        );
+        chmod($dir.'/cli.js', 0755);
+    }
+
+    private function browsersJson(string $dir, string $revision): void
+    {
+        file_put_contents($dir.'/browsers.json', (string) json_encode([
+            'browsers' => [['name' => 'chromium', 'revision' => $revision]],
+        ]));
+    }
 
     private function designate(bool $on): void
     {
@@ -449,6 +805,7 @@ class RecordBrowserBaselinesCommandTest extends TestCase
     /** @param  list<string>  $flows  flow keys (role null) the manifest records as ENTERED. */
     private function writeManifest(array $flows): void
     {
+        @mkdir($this->shots, 0775, true);
         $lines = array_map(
             static fn (string $flow): string => (string) json_encode([
                 'flow' => $flow,
@@ -463,97 +820,46 @@ class RecordBrowserBaselinesCommandTest extends TestCase
 
     private function writeCapture(string $name): void
     {
+        @mkdir($this->shots, 0775, true);
         file_put_contents($this->shots.'/'.$name.'.png', 'PNG-'.$name);
     }
 
-    /**
-     * Build the record-host fixture (capture dir + run manifest + the pinned-Chromium signature) rooted at an
-     * ARBITRARY $base, point the command's base_path() + PLAYWRIGHT_BROWSERS_PATH there, and designate the host.
-     * Used by the distinct-dir tests whose $base lives on a case-sensitive volume.
-     *
-     * @param  list<string>  $entered  flow keys the manifest records as ENTERED
-     * @param  list<string>  $captures  capture basenames to write under Screenshots
-     */
-    private function seedRecordHost(string $base, array $entered, array $captures): void
+    private function writeBaseline(string $name, string $bytes): void
     {
-        $shots = $base.'/tests/Browser/Screenshots';
-        $browsers = $base.'/.ms-playwright';
-
-        @mkdir($shots, 0775, true);
-        @mkdir($browsers.'/chromium-'.self::REV, 0775, true);
-        @mkdir($base.'/node_modules/playwright-core', 0775, true);
-        file_put_contents(
-            $base.'/node_modules/playwright-core/browsers.json',
-            json_encode(['browsers' => [['name' => 'chromium', 'revision' => self::REV]]]),
-        );
-        putenv('PLAYWRIGHT_BROWSERS_PATH='.$browsers);
-
-        $lines = array_map(
-            static fn (string $flow): string => (string) json_encode([
-                'flow' => $flow,
-                'role' => null,
-                'outcome' => FlowOutcome::Entered->value,
-            ]),
-            $entered,
-        );
-        file_put_contents($shots.'/flow-results.jsonl', implode("\n", $lines)."\n");
-
-        foreach ($captures as $name) {
-            file_put_contents($shots.'/'.$name.'.png', 'PNG-'.$name);
-        }
-
-        $this->designate(true);
-        $this->app->setBasePath($base);
+        @mkdir($this->baselines, 0775, true);
+        file_put_contents($this->baselines.'/'.$name.'.png', $bytes);
     }
 
-    /**
-     * Mount a case-SENSITIVE scratch volume and return an app base on it, so the command's Screenshots (capture)
-     * and screenshots (baseline) dirs are DISTINCT — the case this macOS fold volume cannot otherwise produce.
-     * Skips the test (rather than passing vacuously) when a case-sensitive volume can't be provisioned.
-     */
-    private function caseSensitiveBaseOrSkip(): string
+    private function commitAll(string $message): void
     {
-        $tmp = sys_get_temp_dir().'/bj17-cs-'.bin2hex(random_bytes(6));
-        $this->csImage = $tmp.'.sparseimage';
-        $this->csMount = $tmp.'-mnt';
-        @mkdir($this->csMount, 0775, true);
-
-        exec('hdiutil create -size 48m -fs '.escapeshellarg('Case-sensitive APFS')
-            .' -volname bj17cs -type SPARSE -quiet '.escapeshellarg($this->csImage).' 2>&1', $o1, $r1);
-        exec('hdiutil attach -quiet -nobrowse -mountpoint '.escapeshellarg($this->csMount).' '
-            .escapeshellarg($this->csImage).' 2>&1', $o2, $r2);
-
-        @mkdir($this->csMount.'/CASEprobe');
-        $folds = is_dir($this->csMount.'/caseprobe');
-        @rmdir($this->csMount.'/CASEprobe');
-
-        if ($r1 !== 0 || $r2 !== 0 || $folds) {
-            $this->detachCaseSensitive();
-            $this->markTestSkipped('could not provision a case-sensitive scratch volume (hdiutil unavailable or folding).');
-        }
-
-        $base = $this->csMount.'/app';
-        @mkdir($base, 0775, true);
-
-        return $base;
+        $this->git('add', '-A');
+        $this->git('commit', '-q', '--no-verify', '--allow-empty', '-m', $message);
     }
 
-    private function detachCaseSensitive(): void
+    /** git in the fixture repo, with a throwaway identity passed per call (never a global config write). */
+    private function git(string ...$args): string
     {
-        if ($this->csMount !== null) {
-            exec('hdiutil detach -quiet -force '.escapeshellarg($this->csMount).' 2>/dev/null');
-            @rmdir($this->csMount);
-            $this->csMount = null;
+        $command = 'git -C '.escapeshellarg($this->base)
+            .' -c user.name=beam-test -c user.email=beam-test@example.invalid -c commit.gpgsign=false '
+            .implode(' ', array_map('escapeshellarg', $args)).' 2>&1';
+
+        exec($command, $output, $code);
+
+        if ($code !== 0) {
+            $this->fail("fixture git failed ({$code}): {$command}\n".implode("\n", $output));
         }
 
-        if ($this->csImage !== null) {
-            @unlink($this->csImage);
-            $this->csImage = null;
-        }
+        return implode("\n", $output);
     }
 
     private function rrmdir(string $dir): void
     {
+        if (is_link($dir)) {
+            @unlink($dir);
+
+            return;
+        }
+
         if (! is_dir($dir)) {
             return;
         }
@@ -563,7 +869,7 @@ class RecordBrowserBaselinesCommandTest extends TestCase
                 continue;
             }
             $path = $dir.'/'.$entry;
-            is_dir($path) ? $this->rrmdir($path) : @unlink($path);
+            is_dir($path) && ! is_link($path) ? $this->rrmdir($path) : @unlink($path);
         }
 
         @rmdir($dir);
@@ -598,8 +904,7 @@ final class Bj17TestFlows implements DeclaresFlows
 
 /**
  * browser-journeys 25: a SECOND package's flows. One exclusive to it (`account.security`) and one
- * (`shared.widget`) also declared by {@see Bj25CommerceFlows} — the co-declared key that must land in
- * BOTH package repos. Declared in the test under `by: 'splicewire/beam-accounts'`.
+ * (`shared.widget`) also declared by {@see Bj25CommerceFlows}, the co-declared key that supersedes.
  */
 final class Bj25AccountsFlows implements DeclaresFlows
 {
@@ -628,8 +933,7 @@ final class Bj25AccountsFlows implements DeclaresFlows
 
 /**
  * browser-journeys 25: a THIRD package's flows. One exclusive (`commerce.cart`) and the same
- * `shared.widget` {@see Bj25AccountsFlows} declares — proving the co-declared key is duplicated into
- * both repos, never tie-broken. Declared in the test under `by: 'splicewire/beam-commerce'`.
+ * `shared.widget` {@see Bj25AccountsFlows} declares.
  */
 final class Bj25CommerceFlows implements DeclaresFlows
 {

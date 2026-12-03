@@ -78,12 +78,15 @@ must not throw; the doctor reports a throw as a finding. A flow with no switch n
 
 `splicewire:beam:browser:record-baselines` promotes a fresh Browser-suite capture into the committed
 screenshot baseline for each declared flow (record host only — see the command's own docblock for the
-determinism gate). It runs in two shapes, and the difference is which flows it commits and *where*
+determinism gate). Captures land in the gitignored `tests/Browser/Screenshots`, which pest-plugin-browser
+empties at the start of every run; baselines live apart from them in `tests/Browser/baselines`
+(browser-journeys 35). The command refuses a repo that still tracks PNGs under `tests/Browser/screenshots`
+and names the `git mv` that moves them. It runs in two shapes, and the difference is which flows it commits and *where*
 (browser-journeys PRD, tickets 25 and 26):
 
 - **The host pass** — no `--for`/`--into`. Every declared flow with a fresh capture is committed under
-  the **running app's** `tests/Browser/screenshots`, git drift reported in the app repo. This is the
-  historic behaviour and is byte-for-byte unchanged; the host reference pass relies on it.
+  the **running app's** `tests/Browser/baselines`, git drift reported in the app repo. The host
+  reference pass relies on this default.
 - **A package pass** — `--for=<vendor/name> --into=<repo>`. Only flows whose **catalog registrant** is
   that package are committed (every other declared flow is listed as skipped and never written), into
   **that package's own** checkout, git drift reported there. Fresh captures are still read from the
