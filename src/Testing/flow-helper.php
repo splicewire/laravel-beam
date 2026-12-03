@@ -14,8 +14,11 @@ if (! function_exists('Splicewire\Beam\Testing\flow')) {
      *  - writes one {@see FlowResultData} row to the run's gitignored `flow-results.jsonl` and its kept copy
      *    under `storage/framework/testing/browser-runs/`;
      *  - SKIPS the test with the covering `BEAM.md` Deviation's reason when one applies;
+     *  - when the declaration names a {@see Checkpoint}: SKIPS as structurally absent if it is not applicable
+     *    here, otherwise seeds its chain and, for a role, mints the subject (browser-journeys 16);
      *  - returns the {@see FlowScreenshot}; the test calls `->capture($page)`, which takes the screenshot and
-     *    records the page URL (or hands `->name()` to `screenshot(filename:)` itself).
+     *    records the page URL (or hands `->name()` to `screenshot(filename:)` itself), and `->signIn()` is the
+     *    established subject's signed sign-in URL.
      *
      * `$width` is the fixed viewport width the determinism scheme pins, appended to the screenshot name so a
      * flow's baselines at two widths never collide.

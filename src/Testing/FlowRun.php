@@ -7,6 +7,7 @@ use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use Splicewire\Beam\Flows\FlowCatalog;
+use Splicewire\Beam\Flows\FlowDeclaration;
 
 /**
  * The orchestration behind the {@see flow()} helper, kept off the global function so beam's own Pest suite
@@ -14,8 +15,10 @@ use Splicewire\Beam\Flows\FlowCatalog;
  * validates the key and role against the `beam.flows` declaration, requires the host test case to carry a
  * reset trait, writes one {@see FlowResultData} row to the run's gitignored `flow-results.jsonl` (and to the
  * run's kept copy, see {@see appendRow()}), SKIPS the test with the covering `BEAM.md` Deviation's reason when
- * one applies, and returns the {@see FlowScreenshot}. The test takes the capture through
- * {@see FlowScreenshot::capture()}, which records the page URL; committing a baseline is ticket 17.
+ * one applies, SKIPS it as structurally absent when the flow's {@see Checkpoint} is not applicable here,
+ * otherwise establishes that checkpoint (browser-journeys 16), and returns the {@see FlowScreenshot} with the
+ * established subject. The test takes the capture through {@see FlowScreenshot::capture()}, which records the
+ * page URL; committing a baseline is ticket 17.
  */
 final class FlowRun
 {
@@ -40,13 +43,25 @@ final class FlowRun
             );
         }
 
-        Flow::assertRoleDeclared($declarations[0], $role);
+        $declaration = $declarations[0];
+        Flow::assertRoleDeclared($declaration, $role);
         self::assertResetTrait($test::class);
 
         $covering = beam_manifest()->covering($key);
-        $reason = $covering !== null
-            ? (is_string($covering['note'] ?? null) ? trim((string) $covering['note']) : "flow '{$key}' is declared off in BEAM.md.")
-            : null;
+        $outcome = FlowOutcome::Entered;
+        $reason = null;
+
+        if ($covering !== null) {
+            $outcome = FlowOutcome::SkippedDeviation;
+            $reason = is_string($covering['note'] ?? null) ? trim((string) $covering['note']) : "flow '{$key}' is declared off in BEAM.md.";
+        } elseif ($declaration->checkpoint !== null) {
+            $absence = app(CheckpointEstablisher::class)->absence($declaration->checkpoint);
+
+            if ($absence !== null) {
+                $outcome = FlowOutcome::SkippedAbsent;
+                $reason = "structurally absent: {$absence}";
+            }
+        }
 
         $row = new FlowResultData(
             flow: $key,
@@ -54,19 +69,42 @@ final class FlowRun
             package: $catalog->registrantOf($key) ?? 'unknown',
             file: self::fileOf($test),
             test: $test->nameWithDataSet(),
-            outcome: $covering !== null ? FlowOutcome::SkippedDeviation : FlowOutcome::Entered,
+            outcome: $outcome,
             reason: $reason,
         );
 
         self::appendRow($row);
 
-        $screenshot = new FlowScreenshot(Flow::screenshotName($key, $role, $width), $row);
-
-        if ($covering !== null) {
+        if ($reason !== null) {
             Assert::markTestSkipped($reason);
         }
 
-        return $screenshot;
+        return new FlowScreenshot(
+            Flow::screenshotName($key, $role, $width),
+            entry: $row,
+            subject: self::establish($declaration, $role),
+        );
+    }
+
+    /**
+     * Establish the flow's applicable checkpoint (browser-journeys 16): its roles must cover the flow's, its
+     * chain seeds root first, and a role that yields no subject FAILS ("established no subject for role R").
+     */
+    private static function establish(FlowDeclaration $declaration, ?string $role): ?CheckpointSubject
+    {
+        if ($declaration->checkpoint === null) {
+            return null;
+        }
+
+        $establisher = app(CheckpointEstablisher::class);
+        $establisher->assertCoversRoles($declaration);
+        $subject = $establisher->establish($declaration->checkpoint, $role);
+
+        if ($role !== null && $subject === null) {
+            Assert::fail("checkpoint {$declaration->checkpoint} established no subject for role {$role} (flow '{$declaration->key}').");
+        }
+
+        return $subject;
     }
 
     /** The host test case must use one of Laravel's four reset traits (ticket 04 R9). */

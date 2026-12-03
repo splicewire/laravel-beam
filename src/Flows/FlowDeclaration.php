@@ -28,10 +28,12 @@ final class FlowDeclaration implements HasRegistryKey
      * @param  string  $label  English literal; its text key is derived `<ns>::flows.<key as a/b/c>.label`
      * @param  list<string>  $routes  entry route NAMES; `[]` for a surface or a host-rendered page
      * @param  class-string<FlowGate>  $gate  {@see Gates\AlwaysOn}::class when there is no runtime switch
-     * @param  class-string|null  $checkpoint  ticket 04's Checkpoint contract (deferred to ticket 16; this
-     *                                         nullable field is the forward-compatible placeholder — narrows to
-     *                                         `class-string<Checkpoint>` once 04/16 lands that interface). `null` is an explicit
-     *                                         written decision, never a default.
+     * @param  class-string<\Splicewire\Beam\Testing\Checkpoint>|null  $checkpoint  the starting state the
+     *                                                                              flow helper establishes before the test (ticket 04's contract, built by
+     *                                                                              16). A class-string only: nothing is resolved here, so this stays safe
+     *                                                                              before boot and a checkpoint whose package is absent reads as
+     *                                                                              structurally absent at establish. `null` is an explicit written
+     *                                                                              decision (a flow needing no starting state), never a default.
      * @param  list<string>  $roles  demo-subject roles this flow is verified for; `[]` = a guest flow
      */
     public function __construct(

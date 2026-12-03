@@ -10,17 +10,34 @@ namespace Splicewire\Beam\Testing;
  * `tests/Browser/baselines` is ticket 17's record command, and an ordinary run's capture lands in the
  * gitignored `tests/Browser/Screenshots`, which pest-plugin-browser empties at the start of every run
  * (browser-journeys 35).
+ *
+ * When the flow names a {@see Checkpoint} and the test a role, it also carries the established
+ * {@see CheckpointSubject}; the test enters with `visit($flow->signIn())` (browser-journeys 16).
  */
 final readonly class FlowScreenshot
 {
     /**
      * @param  FlowResultData|null  $entry  the `entered` row {@see FlowRun::record()} wrote for this test; a
      *                                      `captured` row copies its flow, role, package, file and test
+     * @param  CheckpointSubject|null  $subject  the subject the flow's checkpoint established (browser-journeys 16)
      */
     public function __construct(
         public string $name,
         public ?FlowResultData $entry = null,
+        public ?CheckpointSubject $subject = null,
     ) {}
+
+    /** The subject's signed sign-in URL. Throws when the flow established no subject (no checkpoint, or no role). */
+    public function signIn(): string
+    {
+        if ($this->subject === null) {
+            throw new \LogicException(
+                "flow '{$this->name}' established no checkpoint subject: name a checkpoint on its declaration and pass a role to flow()."
+            );
+        }
+
+        return $this->subject->signInUrl;
+    }
 
     /**
      * The capture filename, `<flow key>[--<role>]@<width>.png`.
