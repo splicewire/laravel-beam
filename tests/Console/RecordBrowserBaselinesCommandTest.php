@@ -157,6 +157,35 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             ->assertSuccessful();
     }
 
+    /**
+     * browser-journeys 35, finding 3: the command prints the run id from the manifest header and each capture's
+     * page URL from its `captured` row. A capture with no `captured` row shows as unrecorded, and no URL is
+     * refused: the run still reports and exits 0.
+     */
+    public function test_prints_the_run_id_and_each_capture_page_url(): void
+    {
+        $this->writeManifest(['readings.offering', 'subscribe.door']);
+        $this->appendManifestRows([
+            ['run' => '20261203T202500Z-abcd1234', 'started' => '2026-12-03T20:25:00Z'],
+            [
+                'flow' => 'readings.offering',
+                'role' => null,
+                'outcome' => FlowOutcome::Captured->value,
+                'url' => 'http://127.0.0.1:8123/readings/offering',
+                'capture' => 'readings.offering@1280.png',
+            ],
+        ]);
+        $this->writeCapture('readings.offering@1280');
+        $this->writeCapture('subscribe.door@1280');   // entered, but its test wrote no captured row
+
+        $this->artisan('splicewire:beam:browser:record-baselines')
+            ->expectsOutputToContain('run 20261203T202500Z-abcd1234')
+            ->expectsOutputToContain('readings.offering@1280  http://127.0.0.1:8123/readings/offering')
+            ->expectsOutputToContain('subscribe.door@1280  (url unrecorded)')
+            ->expectsOutputToContain('2 new')
+            ->assertSuccessful();
+    }
+
     /** Staleness layer 1: on the record host a missing run manifest fails closed (no silent stale promote). */
     public function test_missing_manifest_fails_closed_on_the_record_host(): void
     {
@@ -863,6 +892,14 @@ class RecordBrowserBaselinesCommandTest extends TestCase
         );
 
         file_put_contents($this->shots.'/flow-results.jsonl', implode("\n", $lines)."\n");
+    }
+
+    /** @param  list<array<string, mixed>>  $rows  raw manifest rows (a run header, captured rows) appended as written */
+    private function appendManifestRows(array $rows): void
+    {
+        foreach ($rows as $row) {
+            file_put_contents($this->shots.'/flow-results.jsonl', json_encode($row, JSON_UNESCAPED_SLASHES)."\n", FILE_APPEND);
+        }
     }
 
     private function writeCapture(string $name): void

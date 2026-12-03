@@ -15,6 +15,11 @@ use Spatie\LaravelData\Data;
  *
  * `test` is the PHPUnit test name INCLUDING its dataset suffix (e.g. `… with data set "owner"`), the exact
  * string the JUnit `testcase name` attribute carries (the join key, ticket 02 U1 — measured by 10's proof).
+ *
+ * A `captured` row (browser-journeys 35, finding 3) is written by {@see FlowScreenshot::capture()} after the
+ * screenshot is taken: `capture` is the screenshot filename and `url` the page URL it was taken from, so
+ * "this capture came from the app under test" is a recorded fact the record command can show. Both are null
+ * on `entered` and `skipped-deviation` rows.
  */
 final class FlowResultData extends Data
 {
@@ -26,5 +31,7 @@ final class FlowResultData extends Data
         public string $test,
         public FlowOutcome $outcome,
         public ?string $reason,
+        public ?string $url = null,
+        public ?string $capture = null,
     ) {}
 }

@@ -11,9 +11,11 @@ if (! function_exists('Splicewire\Beam\Testing\flow')) {
      * first line of the test body, it:
      *  - validates the key grammar and the role against the `beam.flows` declaration;
      *  - requires the host test case to carry one of Laravel's four reset traits;
-     *  - writes one {@see FlowResultData} row to the run's gitignored `flow-results.jsonl`;
+     *  - writes one {@see FlowResultData} row to the run's gitignored `flow-results.jsonl` and its kept copy
+     *    under `storage/framework/testing/browser-runs/`;
      *  - SKIPS the test with the covering `BEAM.md` Deviation's reason when one applies;
-     *  - returns the {@see FlowScreenshot} whose `->name()` the test hands to `screenshot(filename:)`.
+     *  - returns the {@see FlowScreenshot}; the test calls `->capture($page)`, which takes the screenshot and
+     *    records the page URL (or hands `->name()` to `screenshot(filename:)` itself).
      *
      * `$width` is the fixed viewport width the determinism scheme pins, appended to the screenshot name so a
      * flow's baselines at two widths never collide.

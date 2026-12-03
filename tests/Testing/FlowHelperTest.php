@@ -41,7 +41,61 @@ function helperSetup(string $manifestBody = ''): void
     @unlink(FlowRun::resultsPath());
 }
 
-afterEach(fn () => @unlink(FlowRun::resultsPath()));
+/** Every decoded line of the results file (the run header included). */
+function resultRows(?string $path = null): array
+{
+    return array_values(array_map(
+        fn (string $l) => json_decode($l, true),
+        array_filter(explode("\n", (string) @file_get_contents($path ?? FlowRun::resultsPath())))
+    ));
+}
+
+/** The flow rows only: every row that carries an `outcome` (the run header does not). */
+function flowRows(?string $path = null): array
+{
+    return array_values(array_filter(resultRows($path), fn (array $r) => isset($r['outcome'])));
+}
+
+/** A stand-in for pest-plugin-browser's page: records the screenshot filename and answers url(). */
+class FakeCapturePage
+{
+    public ?string $shotFilename = null;
+
+    public function __construct(private string $url) {}
+
+    public function screenshot(bool $fullPage = true, ?string $filename = null): self
+    {
+        $this->shotFilename = $filename;
+
+        return $this;
+    }
+
+    public function url(): string
+    {
+        return $this->url;
+    }
+}
+
+beforeEach(function () {
+    // The kept per-run files go under storage_path(); point it at a throwaway dir so a test never writes
+    // into the testbench skeleton.
+    $this->keptStorage = sys_get_temp_dir().'/bj35f3-storage-'.bin2hex(random_bytes(6));
+    @mkdir($this->keptStorage, 0775, true);
+    app()->useStoragePath($this->keptStorage);
+});
+
+afterEach(function () {
+    @unlink(FlowRun::resultsPath());
+
+    foreach (glob(FlowRun::keptRunsDir().'/*.jsonl') ?: [] as $f) {
+        @unlink($f);
+    }
+
+    @rmdir(FlowRun::keptRunsDir());
+    @rmdir($this->keptStorage.'/framework/testing');
+    @rmdir($this->keptStorage.'/framework');
+    @rmdir($this->keptStorage);
+});
 
 // ── pure logic (also covered by the standalone smoke; here through the suite) ────────────────────
 
@@ -79,10 +133,7 @@ it('enters a non-deviated flow, writes an entered FlowResultData row, and return
 
     expect($shot->name())->toBe('account.security--owner@1280.png');
 
-    $rows = array_map(
-        fn (string $l) => json_decode($l, true),
-        array_filter(explode("\n", (string) @file_get_contents(FlowRun::resultsPath())))
-    );
+    $rows = flowRows();
     expect($rows)->toHaveCount(1)
         ->and($rows[0]['flow'])->toBe('account.security')
         ->and($rows[0]['role'])->toBe('owner')
@@ -112,10 +163,7 @@ it('resolves the winner of a superseded key — records the later registrant, ne
     $shot = flow('account.security', role: 'owner');
     expect($shot->name())->toBe('account.security--owner@1280.png');
 
-    $rows = array_map(
-        fn (string $l) => json_decode($l, true),
-        array_filter(explode("\n", (string) @file_get_contents(FlowRun::resultsPath())))
-    );
+    $rows = flowRows();
     expect($rows)->toHaveCount(1)
         ->and($rows[0]['flow'])->toBe('account.security')
         // the WINNER (later registrant) is recorded, not the displaced fixture/pkg.
@@ -145,12 +193,106 @@ YAML);
 
     expect($skip)->toBe('no end-user security surface in this brand');
 
-    $rows = array_map(
-        fn (string $l) => json_decode($l, true),
-        array_filter(explode("\n", (string) @file_get_contents(FlowRun::resultsPath())))
-    );
+    $rows = flowRows();
     expect($rows[0]['outcome'])->toBe(FlowOutcome::SkippedDeviation->value)
         ->and($rows[0]['reason'])->toBe('no end-user security surface in this brand');
+});
+
+// ── browser-journeys 35, finding 3: run header, kept per-run file, captured rows with the page URL ──
+
+it('opens a run with a header row and keeps every row in that run kept file', function () {
+    helperSetup();
+
+    flow('account.security', role: 'owner');
+    flow('account.security', role: 'solo');
+
+    $all = resultRows();
+    expect($all)->toHaveCount(3)
+        ->and($all[0])->not->toHaveKey('outcome')
+        ->and($all[0]['run'])->toMatch('/^\d{8}T\d{6}Z-[0-9a-f]{8}$/')
+        ->and($all[0]['started'])->toMatch('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/')
+        ->and(array_column(flowRows(), 'role'))->toBe(['owner', 'solo']);
+
+    // one run, one kept file, byte-identical to the results file
+    $kept = glob(FlowRun::keptRunsDir().'/*.jsonl');
+    expect($kept)->toHaveCount(1)
+        ->and(basename($kept[0], '.jsonl'))->toBe($all[0]['run'])
+        ->and(file_get_contents($kept[0]))->toBe(file_get_contents(FlowRun::resultsPath()));
+});
+
+it('keeps a run kept file after the plugin deletes the results file, and the next run opens a new one', function () {
+    helperSetup();
+    flow('account.security', role: 'owner');
+    $first = resultRows()[0]['run'];
+
+    @unlink(FlowRun::resultsPath()); // what pest-plugin-browser does at the next run start
+    flow('account.security', role: 'solo');
+    $second = resultRows()[0]['run'];
+
+    expect($second)->not->toBe($first)
+        ->and(is_file(FlowRun::keptRunsDir()."/{$first}.jsonl"))->toBeTrue()
+        ->and(is_file(FlowRun::keptRunsDir()."/{$second}.jsonl"))->toBeTrue()
+        ->and(flowRows(FlowRun::keptRunsDir()."/{$first}.jsonl")[0]['role'])->toBe('owner');
+});
+
+it('keeps only the newest KEPT_RUNS kept files, ordered by run id', function () {
+    helperSetup();
+    @mkdir($dir = FlowRun::keptRunsDir(), 0775, true);
+
+    // 22 older runs (run ids sort before any run opened now); mtimes are made NEWER than now on purpose,
+    // so a prune by mtime would keep the wrong files.
+    foreach (range(1, 22) as $i) {
+        $f = sprintf('%s/20200101T0000%02dZ-00000000.jsonl', $dir, $i);
+        file_put_contents($f, "{}\n");
+        touch($f, time() + 1000);
+    }
+
+    flow('account.security', role: 'owner');
+
+    $names = array_map(fn ($f) => basename($f, '.jsonl'), glob($dir.'/*.jsonl'));
+    sort($names);
+
+    expect($names)->toHaveCount(FlowRun::KEPT_RUNS)
+        ->and($names[0])->toBe('20200101T000004Z-00000000')   // 1..3 pruned: 22 old + 1 new, keep 20
+        ->and(end($names))->toBe(resultRows()[0]['run']);
+});
+
+it('opens only one run when the results file already holds rows written before run headers', function () {
+    helperSetup();
+    @mkdir(dirname(FlowRun::resultsPath()), 0775, true);
+    file_put_contents(FlowRun::resultsPath(), json_encode(['flow' => 'x', 'outcome' => 'entered'])."\n");
+
+    flow('account.security', role: 'owner');
+    flow('account.security', role: 'solo');
+
+    $headers = array_values(array_filter(resultRows(), fn (array $r) => ! isset($r['outcome'])));
+    expect($headers)->toHaveCount(1)
+        ->and(glob(FlowRun::keptRunsDir().'/*.jsonl'))->toHaveCount(1);
+});
+
+it('captures through the page and appends a captured row naming the page url', function () {
+    helperSetup();
+
+    $page = new FakeCapturePage('http://127.0.0.1:8123/settings/security');
+    $returned = flow('account.security', role: 'owner')->capture($page);
+
+    expect($returned)->toBe($page)
+        ->and($page->shotFilename)->toBe('account.security--owner@1280.png');
+
+    $rows = flowRows();
+    expect($rows)->toHaveCount(2)
+        ->and($rows[1]['outcome'])->toBe(FlowOutcome::Captured->value)
+        ->and($rows[1]['url'])->toBe('http://127.0.0.1:8123/settings/security')
+        ->and($rows[1]['capture'])->toBe('account.security--owner@1280.png')
+        ->and($rows[1]['flow'])->toBe('account.security')
+        ->and($rows[1]['role'])->toBe('owner')
+        ->and($rows[1]['test'])->toBe($rows[0]['test'])
+        // the entered row carries no url or capture
+        ->and($rows[0]['url'])->toBeNull()
+        ->and($rows[0]['capture'])->toBeNull();
+
+    $kept = glob(FlowRun::keptRunsDir().'/*.jsonl');
+    expect(flowRows($kept[0])[1]['url'])->toBe('http://127.0.0.1:8123/settings/security');
 });
 
 // ── validations: role, undeclared flow, reset trait ──────────────────────────────────────────────

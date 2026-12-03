@@ -49,8 +49,8 @@ use Splicewire\Beam\Testing\FlowOutcome;
  *      flow produced no real capture, and a stray PNG with no row is never promoted;
  *   3. a capture older than the latest run (its mtime predates the manifest beyond {@see RUN_WINDOW_SECONDS})
  *      that ALSO differs from its committed baseline aborts the whole promote — re-run the suite, never
- *      commit a leftover. (The manifest is append-only with no run-id/timestamp today, so layer 3 uses an
- *      mtime window; a run-id header in `flow-results.jsonl` would make it a hard boundary — see ticket 17
+ *      commit a leftover. (Layer 3 uses an mtime window. Since browser-journeys 35 the manifest opens with a
+ *      run-id header row, and the command prints that id; making it the hard boundary is ticket 17's
  *      follow-up.)
  */
 class RecordBrowserBaselinesCommand extends Command
@@ -61,7 +61,8 @@ class RecordBrowserBaselinesCommand extends Command
     /**
      * How far before the manifest's last write a capture may still count as "this run" (seconds). A Browser
      * suite run is bounded well under this; a capture older than it is a leftover from an earlier run. This
-     * window is the stopgap until `flow-results.jsonl` carries a run-id/opened-at boundary (ticket 17 follow-up).
+     * window is the stopgap until the run-id header `flow-results.jsonl` now carries is used as the boundary
+     * (ticket 17 follow-up).
      */
     private const RUN_WINDOW_SECONDS = 3600;
 
@@ -156,6 +157,8 @@ class RecordBrowserBaselinesCommand extends Command
 
             return self::SUCCESS;
         }
+
+        $this->reportCaptureUrls($captures, $manifest);
 
         if (! $writing) {
             return $this->report($captures, $captureDir, $baselineDir, $manifest);
@@ -453,9 +456,10 @@ class RecordBrowserBaselinesCommand extends Command
     /**
      * The run manifest: the set of `flow`+`role` keys the latest run ENTERED (so actually captured), plus the
      * file's mtime as the run marker. Null when the manifest is absent (no run evidence). A `skipped-deviation`
-     * row is excluded — that flow produced no capture.
+     * row is excluded — that flow produced no capture. Also read: the run id from the header row, and each
+     * `captured` row's page URL keyed by capture basename (browser-journeys 35, finding 3).
      *
-     * @return array{entered: array<string, true>, mtime: int}|null
+     * @return array{entered: array<string, true>, mtime: int, run: ?string, urls: array<string, string>}|null
      */
     private function readManifest(string $captureDir): ?array
     {
@@ -466,18 +470,52 @@ class RecordBrowserBaselinesCommand extends Command
         }
 
         $entered = [];
+        $run = null;
+        $urls = [];
 
         foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
             $row = json_decode($line, true);
 
-            if (! is_array($row) || ($row['outcome'] ?? null) !== FlowOutcome::Entered->value) {
-                continue; // skipped-deviation flows capture nothing; malformed lines are ignored
+            if (! is_array($row)) {
+                continue; // malformed lines are ignored
             }
 
-            $entered[$this->manifestKey((string) ($row['flow'] ?? ''), $row['role'] ?? null)] = true;
+            $outcome = $row['outcome'] ?? null;
+
+            if ($outcome === null && is_string($row['run'] ?? null)) {
+                $run ??= $row['run']; // the run header (FlowRun::appendRow)
+            } elseif ($outcome === FlowOutcome::Captured->value && is_string($row['capture'] ?? null)) {
+                $urls[basename($row['capture'], '.png')] = (string) ($row['url'] ?? '');
+            } elseif ($outcome === FlowOutcome::Entered->value) {
+                $entered[$this->manifestKey((string) ($row['flow'] ?? ''), $row['role'] ?? null)] = true;
+            }
+            // skipped-deviation flows capture nothing
         }
 
-        return ['entered' => $entered, 'mtime' => (int) filemtime($path)];
+        return ['entered' => $entered, 'mtime' => (int) filemtime($path), 'run' => $run, 'urls' => $urls];
+    }
+
+    /**
+     * Print the page URL each capture was taken from (browser-journeys 35, finding 3), so the operator can see
+     * a capture came from the app under test. Informational only: no URL is refused yet, because whether a
+     * tenant-host test loads a loopback URL is unmeasured. A capture with no `captured` row (a test that calls
+     * `screenshot(filename:)` itself) shows as unrecorded.
+     *
+     * @param  list<array{name: string, fresh: bool}>  $captures
+     * @param  array{entered: array<string, true>, mtime: int, run: ?string, urls: array<string, string>}|null  $manifest
+     */
+    private function reportCaptureUrls(array $captures, ?array $manifest): void
+    {
+        if ($manifest === null) {
+            return;
+        }
+
+        $this->components->info('Capture page URLs (run '.($manifest['run'] ?? 'unrecorded').'):');
+
+        foreach ($captures as $c) {
+            $url = $manifest['urls'][$c['name']] ?? null;
+            $this->line('  '.$c['name'].'  '.($url ?? '(url unrecorded)'));
+        }
     }
 
     /** The manifest lookup key for a flow+role pair (role is nullable). */
@@ -491,7 +529,7 @@ class RecordBrowserBaselinesCommand extends Command
      * `<key>[--<role>]@<width>` naming a DECLARED flow that the manifest shows was ENTERED, optionally narrowed
      * by `--flow`. Each is tagged `fresh` — false when it predates the latest run (see the staleness guard).
      *
-     * @param  array{entered: array<string, true>, mtime: int}|null  $manifest
+     * @param  array{entered: array<string, true>, mtime: int, run: ?string, urls: array<string, string>}|null  $manifest
      * @param  list<string>|null  $allowedKeys  the registrant filter (relative keys), or null for no filter (host default)
      * @param  list<string>  $registrantSkipped  OUT: captures of a DECLARED flow dropped because another package declared it
      * @return list<array{name: string, fresh: bool}>
@@ -701,7 +739,7 @@ class RecordBrowserBaselinesCommand extends Command
      * informational only). A stale-differing capture is shown as it WOULD be refused on the record host.
      *
      * @param  list<array{name: string, fresh: bool}>  $captures
-     * @param  array{entered: array<string, true>, mtime: int}|null  $manifest
+     * @param  array{entered: array<string, true>, mtime: int, run: ?string, urls: array<string, string>}|null  $manifest
      */
     private function report(array $captures, string $captureDir, string $baselineDir, ?array $manifest): int
     {
