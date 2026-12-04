@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Pest\TestSuite as PestTestSuite;
 use PHPUnit\Framework\SkippedWithMessageException;
 use Rushing\Popcorn\Registries\Registrant;
 use Splicewire\Beam\Conformance\BeamManifest;
@@ -13,6 +14,7 @@ use Splicewire\Beam\Testing\Flow;
 use Splicewire\Beam\Testing\FlowOutcome;
 use Splicewire\Beam\Testing\FlowRun;
 use Splicewire\Beam\Testing\FlowScreenshot;
+use Splicewire\Beam\Tests\Fixtures\Testing\PlainPhpunitFlowCase;
 use Splicewire\Beam\Tests\TestCase;
 
 use function Splicewire\Beam\Testing\flow;
@@ -140,11 +142,37 @@ it('enters a non-deviated flow, writes an entered FlowResultData row, and return
         ->and($rows[0]['package'])->toBe('fixture/pkg')
         ->and($rows[0]['outcome'])->toBe(FlowOutcome::Entered->value)
         ->and($rows[0]['reason'])->toBeNull()
-        // The `test` field is the Sweep's join key (ticket 02 U1): it must equal the JUnit <testcase name>,
-        // which PHPUnit's JUnit logger derives from the test's methodName — for Pest the `__pest_evaluable_<desc>`
-        // form (JunitXmlLogger::name()). FlowRun records $test->nameWithDataSet(), which yields that exact form,
-        // so the row joins to JUnit. (Measured against real JUnit output by 10's gate/numero proof.)
-        ->and($rows[0]['test'])->toContain('__pest_evaluable_it_enters_a_non_deviated_flow');
+        // (file, test) is the Sweep's join key (ticket 02 U1). Pest 4's JUnit logger writes testcase@name as the
+        // TestDox description and testcase@file as `<root-relative file>::<description>`, not the
+        // `__pest_evaluable_` method name. The row carries the same two values, so it joins on
+        // (file, test) == (testcase@file before `::`, testcase@name). Measured on numero, serial and --parallel
+        // (browser-journeys 22); the earlier `__pest_evaluable_` expectation joined 0 of 12.
+        ->and($rows[0]['test'])->toBe('it enters a non-deviated flow, writes an entered FlowResultData row, and returns the screenshot name')
+        ->and($rows[0]['file'])->toBe('tests/Testing/FlowHelperTest.php');
+});
+
+it('records a plain PHPUnit test when Pest is installed but no Pest suite is initialized', function () {
+    helperSetup();
+
+    // A host running plain PHPUnit has Pest autoloadable, but nothing has initialized Pest's suite. In that
+    // case Pest\TestSuite::getInstance() throws InvalidPestCommand. Clear the instance for the duration of
+    // the call, then restore it so the rest of this Pest run is unaffected.
+    $instance = new ReflectionProperty(PestTestSuite::class, 'instance');
+    $saved = $instance->getValue();
+    $instance->setValue(null, null);
+
+    try {
+        $shot = FlowRun::record(new PlainPhpunitFlowCase('testRecordsAFlow'), 'auth.register', null, 1280);
+    } finally {
+        $instance->setValue(null, $saved);
+    }
+
+    $rows = flowRows();
+    expect($shot->name())->toBe('auth.register@1280.png')
+        ->and($rows)->toHaveCount(1)
+        ->and($rows[0]['test'])->toBe('testRecordsAFlow')
+        // no Pest root, so the class file is made relative to the working directory (the package root here)
+        ->and($rows[0]['file'])->toBe('tests/Fixtures/Testing/PlainPhpunitFlowCase.php');
 });
 
 it('resolves the winner of a superseded key — records the later registrant, never the displaced one', function () {

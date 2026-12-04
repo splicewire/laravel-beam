@@ -3,6 +3,9 @@
 namespace Splicewire\Beam\Testing;
 
 use InvalidArgumentException;
+use Pest\Exceptions\InvalidPestCommand;
+use Pest\TestSuite as PestTestSuite;
+use PHPUnit\Event\Code\TestDoxBuilder;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -68,7 +71,7 @@ final class FlowRun
             role: $role,
             package: $catalog->registrantOf($key) ?? 'unknown',
             file: self::fileOf($test),
-            test: $test->nameWithDataSet(),
+            test: self::testOf($test),
             outcome: $outcome,
             reason: $reason,
         );
@@ -241,9 +244,63 @@ final class FlowRun
         return $run;
     }
 
-    /** The file the join key (ticket 02 U1) reads; measured against JUnit's `testcase file` by 10's proof. */
+    /**
+     * The row's `file`, half of the Sweep's join key (ticket 02 U1; browser-journeys 22): for a Pest test, the
+     * test file relative to Pest's root path, which equals JUnit's `testcase@file` up to its first `::` (and
+     * `testsuite@file`). Pest's JUnit converter writes that prefix from the class TestDox, which is the test's
+     * file, relative to the same root. A plain PHPUnit test keeps its class file, relative to that root.
+     */
     private static function fileOf(TestCase $test): string
     {
-        return (new ReflectionClass($test))->getFileName() ?: '';
+        $file = self::isPestTest($test)
+            ? TestDoxBuilder::fromTestCase($test)->prettifiedClassName()
+            : ((new ReflectionClass($test))->getFileName() ?: '');
+
+        return self::relativeToRoot($file);
+    }
+
+    /**
+     * The row's `test`, the other half of the join key: for a Pest test, the TestDox method name PHPUnit
+     * builds for this test case, which is what Pest's JUnit converter writes as `testcase@name` (the
+     * description, plus ` with data set "…"` for a dataset case). A plain PHPUnit test keeps
+     * nameWithDataSet(). Measured against pest 4 JUnit, serial and --parallel (browser-journeys 22).
+     */
+    private static function testOf(TestCase $test): string
+    {
+        return self::isPestTest($test)
+            ? TestDoxBuilder::fromTestCase($test)->prettifiedMethodName()
+            : $test->nameWithDataSet();
+    }
+
+    private static function isPestTest(TestCase $test): bool
+    {
+        return method_exists($test, 'getPrintableTestCaseMethodName') && class_exists(TestDoxBuilder::class);
+    }
+
+    /** Strip the run's root (Pest's root path, else the working directory) the way Pest's converter does. */
+    private static function relativeToRoot(string $path): string
+    {
+        $root = self::runRoot();
+
+        return $root !== '' && str_starts_with($path, $root.DIRECTORY_SEPARATOR)
+            ? substr($path, strlen($root) + 1)
+            : $path;
+    }
+
+    /**
+     * Pest's root path when a Pest suite is running, else the working directory. Pest may be installed while plain
+     * PHPUnit runs; then nothing has initialized Pest's suite and TestSuite::getInstance() throws InvalidPestCommand.
+     */
+    private static function runRoot(): string
+    {
+        if (class_exists(PestTestSuite::class)) {
+            try {
+                return PestTestSuite::getInstance()->rootPath;
+            } catch (InvalidPestCommand) {
+                // installed, not running: fall through to the working directory
+            }
+        }
+
+        return (string) getcwd();
     }
 }
