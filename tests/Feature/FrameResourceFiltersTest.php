@@ -240,6 +240,22 @@ class FrameResourceFiltersTest extends TestCase
         }
     }
 
+    public function test_saved_filters_manifest_and_reads_are_bounded_by_the_viewer_scope(): void
+    {
+        $owned = $this->create();
+        $this->actingAs($this->actor(2));
+        $foreign = $this->create();
+        $this->actingAs($this->actor(1));
+
+        $this->getJson('frame/manifest')->assertOk()
+            ->assertJsonFragment(['key' => 'saved-filters'])
+            ->assertJsonPath('contexts.saved-filters.can.create', true);
+        $this->getJson('frame/resources/saved-filters?filter[resource]=papers')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $owned);
+        $this->getJson("frame/resources/saved-filters/records/{$foreign}")->assertNotFound();
+    }
+
     public function test_target_access_precedes_validation_for_reads_and_writes(): void
     {
         $id = $this->create();

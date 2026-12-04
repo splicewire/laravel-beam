@@ -3,6 +3,7 @@
 namespace Splicewire\Beam\Filters;
 
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -37,9 +38,33 @@ class SavedFilterService
         $user = request()->user();
         abort_if($user === null, 403);
 
-        return SavedFilter::query()->where('resource', $target)->where(fn ($q) => $q
-            ->where(fn ($owner) => $owner->where('owner_type', $user->getMorphClass())->where('owner_id', $user->getAuthIdentifier()))
+        return $this->scopeToVisibleRows(SavedFilter::query(), $user)->where('resource', $target);
+    }
+
+    /**
+     * Apply the one row boundary used by both Frame's read guard and the saved-filter handler.
+     *
+     * @param  Builder<SavedFilter>  $query
+     * @return Builder<SavedFilter>
+     */
+    public function scopeToVisibleRows(Builder $query, ?Authenticatable $user): Builder
+    {
+        if ($user === null) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(fn (Builder $visible) => $this->ownedBy($visible, $user)
             ->orWhereIn('visibility', [Visibility::Shared->value, Visibility::Public->value]));
+    }
+
+    /**
+     * @param  Builder<SavedFilter>  $query
+     * @return Builder<SavedFilter>
+     */
+    private function ownedBy(Builder $query, Authenticatable $user): Builder
+    {
+        return $query->where('owner_type', $user->getMorphClass())
+            ->where('owner_id', $user->getAuthIdentifier());
     }
 
     public function find(string $id, bool $owned = false): SavedFilter
@@ -51,7 +76,8 @@ class SavedFilterService
         $query = $this->visibleQuery($saved->resource);
         if ($owned) {
             $user = request()->user();
-            $query->where('owner_type', $user->getMorphClass())->where('owner_id', $user->getAuthIdentifier());
+            abort_if($user === null, 403);
+            $this->ownedBy($query, $user);
         }
 
         return $query->findOrFail($id);

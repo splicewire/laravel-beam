@@ -2,6 +2,8 @@
 
 namespace Splicewire\Beam\Filters\Data;
 
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Auth;
 use Rushing\DataFilters\SavedFilters\SavedFilter;
 use Schemastud\DataSchemas\Attributes\MapValues;
 use Schemastud\Frame\Authorization\ResourceAuthorizer;
@@ -28,6 +30,14 @@ use Splicewire\Beam\Particle\Attributes\ParticleResource;
 #[TypeScript]
 class SavedFilterData extends BeamData
 {
+    /** @param Builder<SavedFilter> $query
+     * @return Builder<SavedFilter>
+     */
+    public static function scope(Builder $query): Builder
+    {
+        return app(SavedFilterService::class)->scopeToVisibleRows($query, Auth::user());
+    }
+
     /** @param array<string, mixed> $queryParameters */
     public function __construct(
         public string $id,
