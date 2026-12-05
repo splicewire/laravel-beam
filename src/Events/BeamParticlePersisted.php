@@ -25,10 +25,15 @@ class BeamParticlePersisted
 {
     /**
      * @param  array<string, mixed>  $payload  the schema-shaped content that was written
+     * @param  string|null  $resource  the key of the resource the write went through, when the caller
+     *                                 knew it (the resource API and the Frame resource door pass it); null
+     *                                 for every other producer. It names the `{resource}.persisted` event
+     *                                 when two resources share the model (ai-maturity-angle 03 ruling 1).
      */
     public function __construct(
         public Model $record,
         public array $payload,
         public ?string $schemaRef = null,
+        public ?string $resource = null,
     ) {}
 }

@@ -681,7 +681,10 @@ class ParticleController extends Controller
             is_string($resource->input) ? $resource->input : null,
         );
 
-        return $writer->requiring($requirement)->write($model, $attributes, $actor, $this->afterHook($resource, $input));
+        // ai-maturity-angle 03 ruling 1: the write carries this resource's key, so its `{resource}.persisted` event is
+        // named for this resource even when another resource shares the model.
+        return $writer->requiring($requirement)->forResource($resource->key)
+            ->write($model, $attributes, $actor, $this->afterHook($resource, $input));
     }
 
     /**

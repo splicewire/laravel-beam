@@ -61,6 +61,20 @@ class HookEmitterTest extends TestCase
         Bus::assertDispatched(DispatchWebhookJob::class);
     }
 
+    public function test_deliver_sends_webhooks_without_firing_the_in_process_signal(): void
+    {
+        // ai-maturity-angle ticket 17: the persisted listener fires its own signal once, then delivers through here.
+        $this->hook(['endpoint' => 'http://l20-sink.invalid/hooks']);
+        Event::fake([BeamEventOccurred::class]);
+
+        $delivered = $this->emitter()->deliver('tenants.provisioned', ['tenantId' => 't-1'], null, '2026-12-05T14:00:00+00:00');
+
+        $this->assertCount(1, $delivered);
+        Event::assertNotDispatched(BeamEventOccurred::class);
+        Bus::assertDispatched(DispatchWebhookJob::class, fn (DispatchWebhookJob $job) => $job->delivery->payload === ['tenantId' => 't-1']
+            && $job->delivery->occurredAt === '2026-12-05T14:00:00+00:00');
+    }
+
     public function test_emit_dispatches_the_in_process_signal_with_its_name_subject_and_payload(): void
     {
         $hook = $this->hook();

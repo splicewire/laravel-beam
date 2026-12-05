@@ -66,6 +66,23 @@ class HookEmitter
     {
         $occurredAt ??= now()->toIso8601String();
         $this->events->dispatch(new BeamEventOccurred($eventName, $subject, $payload));
+
+        return $this->deliver($eventName, $payload, $subject, $occurredAt);
+    }
+
+    /**
+     * The webhook half of {@see emit()} alone: fan `$eventName` out to its subscriptions WITHOUT firing
+     * `BeamEventOccurred`. For a producer that fires its own in-process signal with a payload of its own
+     * and sends webhooks a declared body (the persisted listener, ai-maturity-angle 03 ruling 6), so the
+     * signal still fires once per event. Same rules as {@see emit()}: never throws per hook, pauses on a
+     * lapsed entitlement.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return list<Hook>
+     */
+    public function deliver(string $eventName, array $payload, ?Model $subject = null, ?string $occurredAt = null): array
+    {
+        $occurredAt ??= now()->toIso8601String();
         $delivered = [];
 
         foreach (Hook::query()->subscribedTo($eventName, $subject)->get() as $hook) {

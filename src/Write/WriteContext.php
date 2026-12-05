@@ -37,6 +37,8 @@ class WriteContext
         public bool $emit = true,
         /** agreements 05: what {@see Stages\RequirementAdmissionStage} asks admission about; null ⇒ not asked */
         public ?WriteRequirement $requirement = null,
+        /** ai-maturity-angle 03 ruling 1: the resource the write went through, carried onto the emitted event; null ⇒ unknown */
+        public ?string $resource = null,
     ) {}
 
     /**

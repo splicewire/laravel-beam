@@ -22,7 +22,7 @@ class EmitStage implements WriteStage
     {
         if ($context->emit) {
             $this->events->dispatch(
-                new BeamParticlePersisted($context->model, $context->payload, $context->binding()),
+                new BeamParticlePersisted($context->model, $context->payload, $context->binding(), $context->resource),
             );
         }
 

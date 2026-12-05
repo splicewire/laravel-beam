@@ -4,7 +4,7 @@
         "resource": "hooks",
         "verbPhrase": "persisted",
         "subject": "hook",
-        "description": "A hooks record was written through the beam write pipeline. Delivered in process only: Beam does not deliver this event to webhooks yet.",
+        "description": "A hooks record was written through the beam write pipeline. Every write to the record emits it. Delivered in process and to subscribed webhooks; the webhook data is resource and id, and occurredAt is the write time. A record field, when it ships, is the record's state at delivery, not a snapshot of the write.",
         "deliveredInProcess": true
     },
     {

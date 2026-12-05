@@ -144,7 +144,7 @@ class HookHttpSurfaceTest extends TestCase
         $this->assertContains('hooks.disabled', array_column($body['events'], 'name'));
     }
 
-    public function test_root_catalog_publishes_webhook_non_delivery_for_marked_persisted_events(): void
+    public function test_root_catalog_publishes_webhook_delivery_for_a_unique_model_persisted_event(): void
     {
         $resources = new ParticleResourceRegistry;
         $resources->register(new ParticleResource(
@@ -159,13 +159,11 @@ class HookHttpSurfaceTest extends TestCase
         $entry = collect($this->getJson('/hooks/events')->assertOk()->json('data.events'))
             ->firstWhere('name', 'widgets.persisted');
         $this->assertTrue($entry['deliveredInProcess']);
-        $this->assertStringContainsString(
-            'Delivered in process only: Beam does not deliver this event to webhooks yet',
-            $entry['description'],
-        );
+        $this->assertStringContainsString(ParticlePersistedEventRegistrar::UNIQUE_DESCRIPTION, $entry['description']);
+        $this->assertStringContainsString(ParticlePersistedEventRegistrar::DELIVERY_DESCRIPTION, $entry['description']);
     }
 
-    public function test_root_catalog_publishes_webhook_non_delivery_for_ambiguous_unmarked_persisted_events(): void
+    public function test_root_catalog_marks_shared_model_persisted_events_as_door_only(): void
     {
         $resources = new ParticleResourceRegistry;
         foreach (['widgets', 'other-widgets'] as $key) {
@@ -183,11 +181,10 @@ class HookHttpSurfaceTest extends TestCase
             ->whereIn('name', ['widgets.persisted', 'other-widgets.persisted']);
         $this->assertCount(2, $entries);
         foreach ($entries as $entry) {
-            $this->assertFalse($entry['deliveredInProcess']);
-            $this->assertStringContainsString(
-                'Catalog-only: Beam does not deliver this event to webhooks yet',
-                $entry['description'],
-            );
+            // ai-maturity-angle 03 ruling 1: a write through this resource's door carries its key, so the entry is marked.
+            $this->assertTrue($entry['deliveredInProcess']);
+            $this->assertStringContainsString(ParticlePersistedEventRegistrar::SHARED_DESCRIPTION, $entry['description']);
+            $this->assertStringContainsString(ParticlePersistedEventRegistrar::DELIVERY_DESCRIPTION, $entry['description']);
         }
     }
 

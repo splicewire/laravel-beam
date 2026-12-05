@@ -103,6 +103,24 @@ class ParticleWriter
         return $copy;
     }
 
+    /** ai-maturity-angle 03 ruling 1: the resource key this writer's writes carry onto their event; null on every writer not made by {@see forResource()}. */
+    private ?string $resource = null;
+
+    /**
+     * ai-maturity-angle 03 ruling 1: a copy of this writer whose writes carry `$resource`, the key of the resource the
+     * caller is serving, through {@see WriteContext} onto {@see BeamParticlePersisted}. The listener then names the
+     * `{resource}.persisted` event from it even when two resources share the model. A copy rather than a `write()`
+     * argument, for the same reason as {@see requiring()}: a subclass or fake that overrides `write()` keeps its
+     * signature. The original writer is unchanged.
+     */
+    public function forResource(?string $resource): static
+    {
+        $copy = clone $this;
+        $copy->resource = $resource;
+
+        return $copy;
+    }
+
     /** Preserve this writer's authorization when a backing decorates its persistence stages. */
     public function gate(): WriteGate
     {
@@ -130,7 +148,7 @@ class ParticleWriter
     public function write(Model|string $target, array $payload, mixed $actor = null, ?Closure $after = null, bool $emit = true): Model
     {
         $model = $target instanceof Model ? $target : new $target;
-        $context = new WriteContext($model, $payload, $actor, $this->authorized($after), $emit, $this->requirement);
+        $context = new WriteContext($model, $payload, $actor, $this->authorized($after), $emit, $this->requirement, $this->resource);
 
         return (new Pipeline)
             ->send($context)

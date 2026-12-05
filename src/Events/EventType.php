@@ -25,14 +25,15 @@ use Rushing\Popcorn\Registries\RegistryKey;
  * `composition.render.{$status}` were the pre-consumer spellings and were normalised away by
  * api-surface-coherence ticket 40.
  *
- * ## `subject` and `payload` are separate slots and only one of them ships today
+ * ## `subject` and `payload` are separate slots
  *
  * `subject` is the model class a delivery is ABOUT — the thing a subscriber filters on. It is declared
  * here rather than derived from the emitting code, because the emitter is a job or a listener and its
  * "subject" is whatever the author happened to have in scope.
  *
- * `payload` is the Data class describing the wire body. It ships `null` for every entry registered
- * today: the real shapes are authored by api-surface-coherence tickets 27/31, and an *undeclared*
+ * `payload` is the Data class describing the wire body. Every `{resource}.persisted` entry declares
+ * {@see \Splicewire\Beam\Webhooks\Data\ParticlePersistedData} (ai-maturity-angle 17); the other entries
+ * registered today ship `null`: their shapes are authored by api-surface-coherence tickets 27/31, and an *undeclared*
  * payload is recorded rather than rejected (ticket 14 §5) — a catalog that refused to list an event
  * until someone wrote its DTO would be a catalog nobody could ship an event into.
  *

@@ -86,13 +86,14 @@ registered. Firing an event that isn't in the catalog never fails; it simply fin
 ## What ships
 
 Beam fills the catalog with `hooks.disabled` and `hooks.verified`, and with one
-`{resource}.persisted` event for every writable particle resource that has a single model class.
-Hosts get those with no config at all.
+`{resource}.persisted` event for every writable particle resource. Hosts get those with no config
+at all.
 
-The `{resource}.persisted` entries are catalog-only for now. A hook can subscribe to one, but
-nothing delivers it yet, and each entry's description says so. To react to a write inside your
-application, listen for `BeamParticlePersisted`. Of the events Beam ships, only the two `hooks.*`
-ones are delivered.
+A `{resource}.persisted` event is delivered in process and to the webhooks subscribed to it. The
+webhook data is the thin body `{resource, id}` (`ParticlePersistedData`), and `occurredAt` is the
+write time. A write through a resource's API or Frame door carries that resource's key, so it names
+its own event. When several resources share one model, other writes to that model emit nothing, and
+each entry's description says which case it is.
 
 ## What a subscriber reads, captured
 
@@ -132,7 +133,7 @@ return array_map(
         "resource": "hooks",
         "verbPhrase": "persisted",
         "subject": "hook",
-        "description": "A hooks record was written through the beam write pipeline. Delivered in process only: Beam does not deliver this event to webhooks yet.",
+        "description": "A hooks record was written through the beam write pipeline. Every write to the record emits it. Delivered in process and to subscribed webhooks; the webhook data is resource and id, and occurredAt is the write time. A record field, when it ships, is the record's state at delivery, not a snapshot of the write.",
         "deliveredInProcess": true
     },
     {
@@ -169,7 +170,7 @@ return array_map(
 ## Related registries
 
 - [`beam.particle.resources`](beam.particle.resources): where event prefixes come from, and the
-  source of the catalog-only `.persisted` events.
+  source of the `.persisted` events.
 
 ## Going deeper
 

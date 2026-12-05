@@ -4,13 +4,19 @@ namespace Splicewire\Beam\Tests\Particle;
 
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
 use Schemastud\DataSchemas\Contracts\SchemaRegistry;
 use Spatie\LaravelData\Data;
+use Splicewire\Beam\Events\BeamEventOccurred;
 use Splicewire\Beam\Facades\Beam;
 use Splicewire\Beam\Facades\Particle;
 use Splicewire\Beam\Models\BeamParticle;
+use Splicewire\Beam\Models\Hook;
 use Splicewire\Beam\Particle\Attributes\AttributedParticleDiscovery;
 use Splicewire\Beam\Particle\Attributes\ParticleResource;
 use Splicewire\Beam\Particle\Backing\CentralParticleBacking;
@@ -21,6 +27,8 @@ use Splicewire\Beam\Schema\Contracts\SchemaTargetResolver;
 use Splicewire\Beam\Schema\DatabaseSchemaRegistry;
 use Splicewire\Beam\Schema\RegistrySchemaTargetResolver;
 use Splicewire\Beam\Tests\TestCase;
+use Splicewire\Beam\Webhooks\DispatchWebhookJob;
+use Splicewire\Beam\Webhooks\HookEmitter;
 
 class SharedParticleTest extends TestCase
 {
@@ -177,6 +185,93 @@ class SharedParticleTest extends TestCase
         $this->workspace('b', 'shared_a');
         $this->getJson('/shared-notes/'.$id)->assertNotFound();
         $this->getJson('/frame/resources/shared-notes')->assertOk()->assertJsonPath('total', 0);
+    }
+
+    /**
+     * ai-maturity-angle ticket 17 (03 ruling 1): shared-notes and shared-other back the same model, so only the key the
+     * door carries can name the event. Each REST and Frame write emits `shared-notes.persisted` with the thin body, and
+     * never `shared-other.persisted`. No outbound call: Bus::fake() holds the jobs; the endpoint is l20-sink.invalid.
+     */
+    /** Hooks on both shared resources' persisted events. No outbound call: Bus::fake() holds the jobs; the endpoint is l20-sink.invalid. */
+    private function subscribeToSharedPersisted(): void
+    {
+        $migration = require __DIR__.'/../../database/migrations/shared/create_beam_hooks_table.php.stub';
+        $migration->up();
+        Bus::fake();
+        foreach (['shared-notes', 'shared-other'] as $key) {
+            Hook::create(['endpoint' => 'http://l20-sink.invalid/'.$key, 'secret' => Hook::mintSecret(), 'events' => [$key.'.persisted']]);
+        }
+    }
+
+    public function test_rest_and_frame_writes_to_a_shared_model_deliver_the_door_resource_event(): void
+    {
+        $this->subscribeToSharedPersisted();
+
+        $id = $this->postJson('/shared-notes', ['name' => 'rest create'])->assertCreated()->json('data.id');
+        $this->putJson('/frame/resources/shared-notes/records/'.$id, ['name' => 'frame update'])->assertOk();
+        $this->postJson('/frame/resources/shared-notes', ['name' => 'frame create'])->assertSuccessful();
+
+        Bus::assertDispatchedTimes(DispatchWebhookJob::class, 3);
+        Bus::assertNotDispatched(DispatchWebhookJob::class, fn (DispatchWebhookJob $job) => $job->delivery->event !== 'shared-notes.persisted'
+            || $job->delivery->payload['resource'] !== 'shared-notes');
+        Bus::assertDispatched(DispatchWebhookJob::class, fn (DispatchWebhookJob $job) => $job->delivery->payload === ['resource' => 'shared-notes', 'id' => $id]
+            && $job->delivery->endpoint === 'http://l20-sink.invalid/shared-notes');
+    }
+
+    /**
+     * ama17 review F1: the webhook half waits for the OUTERMOST commit. A keyed API write inside a host transaction
+     * that rolls back sends nothing; the same write committed sends exactly one. The in-process signal is not deferred.
+     */
+    public function test_a_rolled_back_outer_transaction_sends_no_webhook_and_a_committed_one_sends_one(): void
+    {
+        $this->subscribeToSharedPersisted();
+        Event::fake([BeamEventOccurred::class]);
+
+        try {
+            DB::transaction(function (): void {
+                $this->postJson('/shared-notes', ['name' => 'rolled back'])->assertCreated();
+                Bus::assertNotDispatched(DispatchWebhookJob::class);
+
+                throw new \RuntimeException('host rolls the outer transaction back');
+            });
+        } catch (\RuntimeException) {
+        }
+
+        $this->assertSame(0, BeamParticle::count());
+        Event::assertDispatchedTimes(BeamEventOccurred::class, 1);
+        Bus::assertNotDispatched(DispatchWebhookJob::class);
+
+        $id = DB::transaction(function (): string {
+            $id = $this->postJson('/shared-notes', ['name' => 'committed'])->assertCreated()->json('data.id');
+            Bus::assertNotDispatched(DispatchWebhookJob::class);
+
+            return $id;
+        });
+
+        Bus::assertDispatchedTimes(DispatchWebhookJob::class, 1);
+        Bus::assertDispatched(DispatchWebhookJob::class, fn (DispatchWebhookJob $job) => $job->delivery->payload === ['resource' => 'shared-notes', 'id' => $id]);
+    }
+
+    /** ama17 review F2: a delivery failure is logged and dropped; the write still returns and its row exists. */
+    public function test_a_failing_webhook_delivery_never_fails_the_write(): void
+    {
+        $this->subscribeToSharedPersisted();
+        Event::fake([BeamEventOccurred::class]);
+        $this->app->instance(HookEmitter::class, new class extends HookEmitter
+        {
+            public function __construct() {}
+
+            public function deliver(string $eventName, array $payload, ?Model $subject = null, ?string $occurredAt = null): array
+            {
+                throw new \RuntimeException('webhook outage');
+            }
+        });
+
+        $id = $this->postJson('/shared-notes', ['name' => 'survives'])->assertCreated()->json('data.id');
+
+        $this->assertSame('survives', BeamParticle::findOrFail($id)->payload['name']);
+        Event::assertDispatchedTimes(BeamEventOccurred::class, 1);
+        Bus::assertNotDispatched(DispatchWebhookJob::class);
     }
 
     public function test_central_record_reads_with_a_schema_registry_following_the_default_connection(): void

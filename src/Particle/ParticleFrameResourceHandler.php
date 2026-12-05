@@ -461,7 +461,8 @@ class ParticleFrameResourceHandler implements ActorAwareFrameResourceHandler, Fr
         );
 
         try {
-            return $this->writer($definition)->requiring($requirement)->write(
+            // ai-maturity-angle 03 ruling 1: carry this resource's key onto the persisted event (shared-model naming).
+            return $this->writer($definition)->requiring($requirement)->forResource($this->resource($definition)?->key)->write(
                 $model,
                 $this->writePayload($definition, $parsed),
                 $this->actorBound ? $this->boundActor : auth()->user(),
