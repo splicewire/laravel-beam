@@ -6,6 +6,7 @@ use Schemastud\DataSchemas\Attributes\Description;
 use Schemastud\DataSchemas\Attributes\MapValues;
 use Schemastud\DataSchemas\Attributes\Title;
 use Splicewire\Beam\Config\Attributes\ConfigKey;
+use Splicewire\Beam\Config\Attributes\ConfigOpaque;
 use Splicewire\Beam\Config\Attributes\ConfigRoot;
 use Splicewire\Beam\Config\ConfigSection;
 
@@ -34,7 +35,7 @@ class BeamCoreSection extends ConfigSection
         public BeamCoreSchemaConfig $schema,
         #[Title('Tenancy mode'), Description('single for one database, or multi for tenant-scoped data, as chosen at install. It records intent; the host still wires its own tenancy.'), ConfigKey]
         public string $tenancy,
-        #[Title('Realms'), Description('Extra realms this host registers at boot.'), ConfigKey]
+        #[Title('Realms'), Description('The realm marker classes registered at boot (classes), plus a profile for any realm, keyed by realm name, such as operator or exec: label, home (a route name), surface (site or app) and gate (entitlement, mode hard or soft, optional upsell). A profile declares only what differs from the kit defaults, and a gate counts only when it names an entitlement. Packages contribute profiles too: beam-exec adds exec.'), ConfigKey, ConfigOpaque('Realm classes plus named realm profiles keyed by realm name (label, home, surface site or app, gate with entitlement, mode and upsell), contributed by the host and by packages; a fixed key beside a typed map is not yet expressible (ticket 13 follow-on).')]
         public BeamCoreRealmsConfig $realms,
         #[Title('Realm gates'), Description('Entitlements that hide or lock a realm, keyed by realm, each an entitlement, a mode and an optional upsell. Hard hides the realm from someone without the entitlement; soft shows it locked with the upsell. A realm profile gate that names an entitlement wins. Empty: no realm is gated.'), ConfigKey, MapValues(BeamCoreRealmGateConfig::class)]
         public array $realm_gates,
