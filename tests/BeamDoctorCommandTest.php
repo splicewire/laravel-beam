@@ -433,7 +433,9 @@ class BeamDoctorCommandTest extends TestCase
             ['packages' => [], 'packages-dev' => []],
         );
 
-        config()->set('beam.core.sitemap.enabled', true);
+        // beam.core is a declared section since config-sections 13, so setting the dead `beam.core.sitemap` key here would
+        // itself fail the coverage gate. The pin holds without it: a command reading that key gets null, so `enabled`
+        // is true and the "off" line never prints.
         config()->set('beam.sitemap.enabled', false);
 
         $this->artisan('splicewire:beam:doctor')

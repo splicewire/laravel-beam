@@ -96,6 +96,11 @@ use Splicewire\Beam\Config\Overrides\ConfigOverrideCounter;
 use Splicewire\Beam\Config\Overrides\ConfigOverrideScope;
 use Splicewire\Beam\Config\Overrides\ConfigOverrideStore;
 use Splicewire\Beam\Config\Overrides\ConfigTenantOverlay;
+use Splicewire\Beam\Config\Sections\BeamBrandSection;
+use Splicewire\Beam\Config\Sections\BeamClientSection;
+use Splicewire\Beam\Config\Sections\BeamCoreSection;
+use Splicewire\Beam\Config\Sections\BeamSeedSection;
+use Splicewire\Beam\Config\Sections\WebhooksSection;
 use Splicewire\Beam\Console\BeamDoctorCommand;
 use Splicewire\Beam\Console\BeamInstallCommand;
 use Splicewire\Beam\Console\BeamSeedCommand;
@@ -1249,6 +1254,17 @@ class BeamServiceProvider extends PackageServiceProvider implements ChainsTraitM
                 owner: 'splicewire/laravel-beam',
                 packageFile: dirname(__DIR__).'/config/beam/localization.php',
             );
+
+            // config-sections ticket 13: beam's other shipped config roots.
+            foreach ([
+                'beam/core' => BeamCoreSection::class,
+                'beam/client' => BeamClientSection::class,
+                'beam/brand' => BeamBrandSection::class,
+                'beam/seed' => BeamSeedSection::class,
+                'webhooks' => WebhooksSection::class,
+            ] as $file => $section) {
+                $sections->section($section, owner: 'splicewire/laravel-beam', packageFile: dirname(__DIR__)."/config/{$file}.php");
+            }
         });
 
         $this->app->singleton(TextNamespaces::class, fn ($app): TextNamespaces => TextNamespaces::fromComposer(
