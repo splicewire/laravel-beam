@@ -112,6 +112,24 @@ it('refuses a map entry of the wrong shape', function (string $root, string $cla
     'a spec exclusion with no reason' => ['beam.client', BeamClientSection::class, 'beam/client', 'surgeon.spec_exclusions', ['api/internal/*' => true]],
 ]);
 
+/*
+ * config-sections 13, unit 1b — beam.core.realms holds `classes` plus a profile per realm, keyed by realm name. The
+ * shapes are the readers': RealmProfiles::for() (label, home, surface) and ::gate() (entitlement, mode, upsell), the
+ * host operator profile (the app's config/beam/core.php), and beam-exec's WiresExecRealm::EXEC_PROFILE. A fixed key
+ * beside a typed map is not yet expressible, so realms is opaque (ticket 13 follow-on); classes stays item-typed.
+ */
+it('accepts realms holding classes plus the operator and exec profiles, and covers them', function (): void {
+    $values = require beamPackageConfigFile('beam/core');
+    $values['realms'] = [
+        'classes' => ['App\\Realms\\StudioRealm'],
+        'operator' => ['gate' => ['entitlement' => 'os.operate', 'mode' => 'hard']],
+        'exec' => ['label' => 'Board', 'home' => 'exec.home', 'surface' => 'app', 'gate' => ['entitlement' => 'exec.view', 'mode' => 'hard']],
+    ];
+
+    expect(app(AcceptanceGate::class)->accepts($values, app(ConfigSectionSchema::class)->for(BeamCoreSection::class)))->toBeTrue()
+        ->and(ConfigSectionCoverage::uncovered(BeamCoreSection::class, $values))->toBe([]);
+});
+
 it('refuses a string list holding a non-string item', function (string $key): void {
     $values = require beamPackageConfigFile('beam/core');
     data_set($values, $key, ['App\\Ok', 5]);
