@@ -31,7 +31,7 @@ class OpenListResourceAuditTest extends TestCase
 
     private function declare(string $key): void
     {
-        $this->resources->register(new ParticleResource(key: $key, backing: Gadget::class, data: GadgetData::class, frame: false));
+        $this->resources->register(new ParticleResource(key: $key, backing: Gadget::class, data: GadgetData::class));
     }
 
     private function audit(): OpenListResourceAudit

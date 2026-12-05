@@ -59,14 +59,15 @@ class ParticleResourceManifestTest extends TestCase
         $this->assertFalse($bare->isFramed());
     }
 
-    public function test_the_explicit_frame_override_wins_over_the_label_heuristic(): void
+    public function test_framing_is_exactly_a_non_empty_label_with_no_override(): void
     {
-        // frame:false forces a labelled resource REST-only; frame:true frames a label-less one.
-        $labelledButRestOnly = new ParticleResource(key: 'w', backing: 'App\\Models\\Widget', label: 'Widgets', frame: false);
-        $bareButFramed = new ParticleResource(key: 'w', backing: 'App\\Models\\Widget', data: WidgetGateData::class, frame: true);
+        // Ticket 17 removed the `frame` switch: a typed resource is framed iff it is labelled.
+        $labelled = new ParticleResource(key: 'w', backing: 'App\\Models\\Widget', data: WidgetGateData::class, label: 'Widgets');
+        $typedButBare = new ParticleResource(key: 'w', backing: 'App\\Models\\Widget', data: WidgetGateData::class);
 
-        $this->assertFalse($labelledButRestOnly->isFramed());
-        $this->assertTrue($bareButFramed->isFramed());
+        $this->assertTrue($labelled->isFramed());
+        $this->assertFalse($typedButBare->isFramed());
+        $this->assertFalse(property_exists(ParticleResource::class, 'frame'));
     }
 
     public function test_to_resource_definition_projects_a_framed_resource(): void

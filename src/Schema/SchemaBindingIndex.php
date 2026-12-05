@@ -65,7 +65,6 @@ class SchemaBindingIndex
             $resource = $declared->resolve($key);
             if (
                 $resource instanceof ParticleResource
-                && $resource->frame !== false
                 && $this->bindingFor($resource) === $identity
             ) {
                 return $resource->key;

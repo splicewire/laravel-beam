@@ -2955,7 +2955,7 @@ parameters:
 		-
 			message: '#^Strict comparison using \!\=\= between class\-string and '''' will always evaluate to true\.$#'
 			identifier: notIdentical.alwaysTrue
-			count: 2
+			count: 1
 			path: src/Particle/ParticleResourceRegistry.php
 
 		-

@@ -36,7 +36,6 @@ class ParticleRouteResourceAuditTest extends TestCase
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'widgets',
             backing: BeamParticle::class,
-            frame: false,
         ));
     }
 

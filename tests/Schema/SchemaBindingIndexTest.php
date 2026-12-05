@@ -50,18 +50,17 @@ class SchemaBindingIndexTest extends TestCase
         $this->assertSame(BindingArticleData::class, (new SchemaBindingIndex($registry))->dataClassFor(self::STEM.'/2'));
     }
 
-    public function test_declared_resource_key_uses_unfiltered_declarations_and_excludes_frame_disabled_resources(): void
+    public function test_declared_resource_key_uses_unfiltered_declarations_including_unframed_resources(): void
     {
+        // Ticket 17: there is no frame-disabled resource to exclude; every declared claim resolves.
         $registry = new ParticleResourceRegistry;
         $registry->register($this->resource());
-        $frameDisabled = $this->resource('headless-articles', 'https://beam.test/schemas/content/headless-article');
-        $frameDisabled->frame = false;
-        $registry->register($frameDisabled);
+        $registry->register($this->resource('headless-articles', 'https://beam.test/schemas/content/headless-article'));
         $index = new SchemaBindingIndex($registry);
 
         $this->assertSame('articles', $index->declaredResourceKeyFor(self::STEM.'/3'));
         $this->assertNull($index->declaredResourceKeyFor('https://beam.test/schemas/content/missing/1'));
-        $this->assertNull($index->declaredResourceKeyFor('https://beam.test/schemas/content/headless-article/1'));
+        $this->assertSame('headless-articles', $index->declaredResourceKeyFor('https://beam.test/schemas/content/headless-article/1'));
     }
 
     public function test_two_explicit_claims_on_one_stem_fail_atomically_even_with_the_same_data_class(): void

@@ -40,7 +40,7 @@ function b6cHost(): void
     app()->instance(ParticleOperationRegistry::class, new ParticleOperationRegistry);
     $resources->register(new ParticleResource(
         key: 'amend', backing: Illuminate\Foundation\Auth\User::class, data: AmendChildData::class,
-        label: 'Amends', singularLabel: 'Amend', readOnly: true, frame: true,
+        label: 'Amends', singularLabel: 'Amend', readOnly: true, 
     ), by: 'class:'.AmendChildData::class);
 }
 

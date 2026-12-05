@@ -150,7 +150,6 @@ class HookHttpSurfaceTest extends TestCase
         $resources->register(new ParticleResource(
             key: 'widgets',
             backing: HookHttpPersistedParticle::class,
-            frame: false,
         ));
         $catalog = new EventTypeRegistry(new ResourceKeyOracle($this->app));
         $catalog->attach(new ParticlePersistedEventRegistrar($resources));
@@ -170,7 +169,6 @@ class HookHttpSurfaceTest extends TestCase
             $resources->register(new ParticleResource(
                 key: $key,
                 backing: HookHttpPersistedParticle::class,
-                frame: false,
             ));
         }
         $catalog = new EventTypeRegistry(new ResourceKeyOracle($this->app));

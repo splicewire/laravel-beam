@@ -70,7 +70,6 @@ class QueriedFrameIndexPagingTest extends TestCase
             data: PagedCrateData::class,
             // A declared row scope, so beam-docs-satellite 65's read guard admits the central list.
             scope: fn (Builder $query): Builder => $query->whereNotNull($query->getModel()->getQualifiedKeyName()),
-            frame: true,
             readOnly: true,
         ));
     }

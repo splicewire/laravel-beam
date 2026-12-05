@@ -194,7 +194,6 @@ class AttributedParticleDiscovery
             deletable: $attribute->deletable,
             editable: $attribute->editable,
             showable: $attribute->showable,
-            frame: $attribute->frame,
             singularLabel: $attribute->singularLabel,
             routeKey: $attribute->routeKey,
             handler: $attribute->handler,

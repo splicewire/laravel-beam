@@ -77,7 +77,6 @@ class ModelLessReadGateTest extends TestCase
                 backing: $backing,
                 data: WidgetGateData::class,
                 policy: $policy,
-                frame: true,
                 readOnly: true,
                 showable: false,
             ));
@@ -87,7 +86,6 @@ class ModelLessReadGateTest extends TestCase
             key: 'policy-feed',
             backing: PolicyFeedBacking::class,
             data: WidgetGateData::class,
-            frame: true,
             readOnly: true,
             readPolicy: FixtureActorReadPolicy::class,
             summaryProvider: FixtureFeedSummary::class,
@@ -251,7 +249,6 @@ class ModelLessReadGateTest extends TestCase
             backing: DeclaringGatedFeedBacking::class,
             data: WidgetGateData::class,
             policy: 'feed.read',
-            frame: true,
             readOnly: true,
             showable: false,
         ));

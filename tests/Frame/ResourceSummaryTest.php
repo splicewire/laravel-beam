@@ -73,7 +73,7 @@ class ResourceSummaryTest extends TestCase
         // The declaration's scope closure supplies this resource's row boundary.
         $registry->register(new ParticleResource(
             key: 'scoped-widgets', backing: SummaryWidget::class, data: SummaryWidgetData::class,
-            frame: true, readOnly: true, label: 'Scoped widgets', icon: 'box',
+            readOnly: true, label: 'Scoped widgets', icon: 'box',
             scope: fn (Builder $q) => $q->where('owner_id', auth()->id()),
             readPolicy: AuthenticatedReadPolicy::class,
         ));
@@ -81,7 +81,7 @@ class ResourceSummaryTest extends TestCase
         // The query declaration supplies this resource's owner boundary.
         $registry->register(new ParticleResource(
             key: 'filtered-widgets', backing: SummaryWidget::class, data: SummaryWidgetData::class,
-            frame: true, readOnly: true, label: 'Filtered widgets', readPolicy: AuthenticatedReadPolicy::class,
+            readOnly: true, label: 'Filtered widgets', readPolicy: AuthenticatedReadPolicy::class,
         ));
         DataFilter::registry()->registerDefinition(new FilterDefinition(
             key: 'filtered-widgets', data: SummaryWidgetData::class, query: OwnerScopedWidgetQuery::class, model: SummaryWidget::class,
@@ -90,7 +90,7 @@ class ResourceSummaryTest extends TestCase
         // Streams-only: a composite has no builder to count through.
         $registry->register(new ParticleResource(
             key: 'streamed', backing: ProbeComposite::class, data: ArmRowData::class,
-            frame: true, readOnly: true, label: 'Streamed', readPolicy: AuthenticatedReadPolicy::class,
+            readOnly: true, label: 'Streamed', readPolicy: AuthenticatedReadPolicy::class,
         ));
 
         // Realm-VARYING: the scope closure READS its second argument, so the same declaration answers a
@@ -98,7 +98,7 @@ class ResourceSummaryTest extends TestCase
         // the only shape in which "the realm reached the closure" is observable from outside.
         $registry->register(new ParticleResource(
             key: 'realm-widgets', backing: SummaryWidget::class, data: SummaryWidgetData::class,
-            frame: true, readOnly: true, label: 'Realm widgets',
+            readOnly: true, label: 'Realm widgets',
             scope: fn (Builder $q, ?string $realm) => $q->where('owner_id', $realm === 'alpha' ? 1 : 2),
             readPolicy: AuthenticatedReadPolicy::class,
         ), ['alpha', 'beta']);
@@ -106,7 +106,7 @@ class ResourceSummaryTest extends TestCase
         // Realm-gated: operator membership, refused to a principal without the entitlement.
         $registry->register(new ParticleResource(
             key: 'gated-widgets', backing: SummaryWidget::class, data: SummaryWidgetData::class,
-            frame: true, readOnly: true, label: 'Gated widgets',
+            readOnly: true, label: 'Gated widgets',
         ), ['operator']);
     }
 

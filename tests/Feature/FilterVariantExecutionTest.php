@@ -59,7 +59,7 @@ class FilterVariantExecutionTest extends TestCase
         $this->app['request']->setUserResolver(fn () => auth()->user());
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'variant-records', backing: VariantRecord::class, data: VariantRowData::class,
-            frame: true, readOnly: true, ));
+            readOnly: true, ));
         DataFilter::registry()->registerDefinition(new ResourceDefinition('variant-records', CanonicalVariantFilters::class, OwnerVariantQuery::class, VariantRecord::class));
         DataFilter::registry()->registerDefinition(new ResourceDefinition('active-records', SelectedVariantFilters::class, EnabledVariantQuery::class, VariantRecord::class, 'variant-records'));
         DataFilter::registry()->registerDefinition(new ResourceDefinition('other-records', SelectedVariantFilters::class, EnabledVariantQuery::class, VariantRecord::class, 'another-target'));
@@ -130,7 +130,7 @@ class FilterVariantExecutionTest extends TestCase
         Gate::policy(VariantRecord::class, AllowedVariantModelPolicy::class);
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'active-records', backing: VariantRecord::class, data: SelectedVariantFilters::class,
-            frame: false, readOnly: true,
+            readOnly: true,
         ));
         DataFilter::registry()->registerDefinition(new ResourceDefinition('active-records', SelectedVariantFilters::class,
             UnscopedVariantQuery::class, VariantRecord::class, 'variant-records'));
@@ -177,24 +177,26 @@ class FilterVariantExecutionTest extends TestCase
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.title', 'Owned open');
     }
 
-    public function test_nonframe_consumer_lists_keep_declared_variant_scopes_and_authorization(): void
+    public function test_mounted_consumer_lists_keep_declared_variant_scopes_and_authorization(): void
     {
-        // Integrator ruling 2026-10-10 02:43Z applies to non-Frame consumers too.
+        // Integrator ruling 2026-10-10 02:43Z applies to non-Frame consumers too. Ticket 17 removed the
+        // `frame: false` opt-out this test once pinned (21c0d8fa): a readable resource is addressable through
+        // Frame as well, and the read policy, not a switch, decides who may read it.
         Gate::policy(VariantRecord::class, AllowedVariantModelPolicy::class);
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'variant-records', backing: VariantRecord::class, data: VariantRowData::class,
-            frame: false, readOnly: true,
+            readOnly: true,
         ));
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'active-records', backing: VariantPolicyBacking::class, data: SelectedVariantFilters::class,
-            policy: 'consumer.variant', frame: false, readOnly: true,
+            policy: 'consumer.variant', readOnly: true,
         ));
         Gate::define('consumer.variant', fn () => true);
         Particle::mount('consumer-records', 'variant-records')->only(['index'])->hookEvents(false);
         $this->getJson('consumer-records?filterVariant=active-records&filter[status]=open')
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.title', 'Owned open');
         $this->getJson('consumer-records?filterVariant=active-records&filter[unknown]=x')->assertStatus(400);
-        $this->getJson('frame/resources/variant-records/filters/schema')->assertNotFound();
+        $this->getJson('frame/resources/variant-records/filters/schema')->assertOk();
         $this->getJson('consumer-records/filters/schema')->assertNotFound();
         Gate::define('consumer.variant', fn () => false);
         $this->getJson('consumer-records?filterVariant=active-records&filter[status]=open')->assertForbidden();
@@ -256,7 +258,7 @@ class FilterVariantExecutionTest extends TestCase
             'queryParameters' => ['filterVariant' => 'active-records', 'filter' => ['status' => 'open']]])->assertSuccessful()->json('data.id');
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'active-records', backing: VariantPolicyBacking::class, data: SelectedVariantFilters::class,
-            policy: 'variant.read', frame: false, readOnly: true,
+            policy: 'variant.read', readOnly: true,
         ));
         Gate::define('variant.read', fn (User $user): bool => false);
         $rows = $this->getJson('frame/resources/saved-filters?filter[resource]=variant-records')->assertOk()->json('data');
@@ -294,7 +296,7 @@ class FilterVariantExecutionTest extends TestCase
         Gate::policy(VariantRecord::class, AllowedVariantModelPolicy::class);
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'active-records', backing: VariantRecord::class, data: SelectedVariantFilters::class,
-            frame: false, readOnly: true,
+            readOnly: true,
         ), ['operator']);
         app(ParticleResourceRegistry::class)->loadRealmMap(['tenant' => ['variant-records', 'saved-filters'],
             'operator' => ['variant-records', 'saved-filters', 'active-records']]);
@@ -337,7 +339,7 @@ class FilterVariantExecutionTest extends TestCase
         Gate::policy(VariantRecord::class, AllowedVariantModelPolicy::class);
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'active-records', backing: VariantPolicyBacking::class, data: SelectedVariantFilters::class,
-            policy: 'variant.read', frame: false, readOnly: true,
+            policy: 'variant.read', readOnly: true,
         ));
         Gate::define('variant.read', fn (User $user): bool => false);
         DataFilter::options('variant-statuses', fn () => throw new \RuntimeException('Denied variant options must not execute'));

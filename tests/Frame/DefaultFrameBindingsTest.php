@@ -183,7 +183,7 @@ class DefaultFrameBindingsTest extends TestCase
 
 #[\Splicewire\Beam\Particle\Attributes\ParticleResource(
     key: 'declared-provider', backing: BeamSchema::class, data: DeclaredProviderData::class,
-    input: false, frame: true, filterProvider: DeclaredFilterProvider::class, summaryProvider: DeclaredSummaryProvider::class,
+    input: false, filterProvider: DeclaredFilterProvider::class, summaryProvider: DeclaredSummaryProvider::class,
 )]
 class DeclaredProviderData extends Data {}
 

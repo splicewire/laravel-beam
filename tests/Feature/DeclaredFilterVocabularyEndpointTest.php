@@ -50,7 +50,6 @@ class DeclaredFilterVocabularyEndpointTest extends TestCase
             key: 'feed',
             backing: DeclaringFeedBacking::class,
             data: WidgetGateData::class,
-            frame: true,
             readOnly: true,
             showable: false,
         ));
@@ -58,7 +57,6 @@ class DeclaredFilterVocabularyEndpointTest extends TestCase
             key: 'ticker',
             backing: SilentFeedBacking::class,
             data: WidgetGateData::class,
-            frame: true,
             readOnly: true,
             showable: false,
         ));

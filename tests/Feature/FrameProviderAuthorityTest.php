@@ -58,7 +58,7 @@ class FrameProviderAuthorityTest extends TestCase
         $this->actingAs((new User)->forceFill(['id' => 1]));
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'provider-records', backing: ProviderRecord::class, data: ProviderRowData::class,
-            frame: true, readOnly: true, handler: ProviderRecordHandler::class,
+            readOnly: true, handler: ProviderRecordHandler::class,
             filterProvider: AuthoritativeProvider::class,
         ));
         AuthoritativeProvider::$calls = [];

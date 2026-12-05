@@ -47,8 +47,9 @@ class FrameResourceTypesGeneratorTest extends TestCase
         $resources = app(ParticleResourceRegistry::class);
         $resources->register(new ParticleResource(key: 'zeta', backing: Model::class, data: MapRow::class, publicRead: MapRow::class));
         $resources->register(new ParticleResource(key: 'alpha', backing: Model::class, data: MapRow::class, editData: MapEdit::class, createResultData: MapCreated::class, publicRead: MapPublic::class));
-        // Public and slice DTOs must be discovered from their own declarations, not this unframed resource.
-        $resources->register(new ParticleResource(key: 'rest-only', backing: Model::class, data: MapRow::class, frame: false));
+        // Public and slice DTOs must be discovered from their own declarations, not this unframed resource,
+        // which is still addressable (ticket 17: no REST-only opt-out) and so still gets an entry.
+        $resources->register(new ParticleResource(key: 'unlabelled', backing: Model::class, data: MapRow::class));
         $resources->register(new ParticleResource(key: 'subject-only', backing: Model::class));
         app(ResourceContributionRegistry::class)->register(new ResourceContribution(
             key: 'alpha', as: 'extra', data: MapSlice::class, value: fn (): ?MapSlice => null,
@@ -89,7 +90,7 @@ class FrameResourceTypesGeneratorTest extends TestCase
             $this->assertStringContainsString("edit: {$ref('Edit')};", $ts);
             $this->assertStringContainsString("createResult: {$ref('Created')};", $ts);
             $this->assertStringContainsString("actions: { 'archive': null; 'publish': {$ref('Edit')} };", $ts);
-            $this->assertStringNotContainsString("'rest-only':", $ts);
+            $this->assertStringContainsString("'unlabelled':", $ts);
             $this->assertStringNotContainsString("'subject-only':", $ts);
             $this->assertStringNotContainsString("'api-only':", $ts);
             $this->assertStringNotContainsString('Particle.Read', $ts);

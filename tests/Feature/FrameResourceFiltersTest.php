@@ -71,7 +71,7 @@ class FrameResourceFiltersTest extends TestCase
     private function registerTarget(string $key, string $backing = FilterRecord::class): void
     {
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
-            key: $key, backing: $backing, data: ResourceFilterData::class, frame: true, readOnly: true,
+            key: $key, backing: $backing, data: ResourceFilterData::class, readOnly: true,
         ));
         DataFilter::registry()->registerDefinition(new FilterDefinition(
             key: $key, data: ResourceFilterData::class, query: ResourceFilterQuery::class, model: FilterRecord::class,
@@ -96,7 +96,8 @@ class FrameResourceFiltersTest extends TestCase
         $saved = $registry->get('saved-filters');
         $this->assertSame(SavedFilter::class, $saved->model);
         $this->assertSame(SavedFilterData::class, $saved->data);
-        $this->assertSame('', $saved->nav->label);
+        // Ticket 17: framed by its label (so it stays in the manifest), placed in no section (so never in nav).
+        $this->assertSame('Saved filters', $saved->nav->label);
         $this->assertNull($saved->nav->section);
         $this->assertInstanceOf(SavedFilterResourceHandler::class, app(FrameResourceHandlerResolver::class)->handlerFor('saved-filters'));
         $this->assertNotNull(Gate::getPolicyFor(SavedFilter::class));
@@ -247,9 +248,15 @@ class FrameResourceFiltersTest extends TestCase
         $foreign = $this->create();
         $this->actingAs($this->actor(1));
 
-        $this->getJson('frame/manifest')->assertOk()
+        $manifest = $this->getJson('frame/manifest')->assertOk()
             ->assertJsonFragment(['key' => 'saved-filters'])
             ->assertJsonPath('contexts.saved-filters.can.create', true);
+        // Ticket 17 (DECISION Q1 fallback): the label keeps saved-filters in the manifest, where the kit's can()
+        // reads `can.create` for Save View; its placement is explicitly no-nav: no section, and no nav node.
+        $entry = collect($manifest->json('resources'))->firstWhere('key', 'saved-filters');
+        $this->assertSame('Saved filters', $entry['nav']['label']);
+        $this->assertNull($entry['nav']['section']);
+        $this->assertStringNotContainsString('saved-filters', (string) json_encode($manifest->json('nav') ?? []));
         $this->getJson('frame/resources/saved-filters?filter[resource]=papers')->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $owned);
@@ -425,7 +432,7 @@ class FrameResourceFiltersTest extends TestCase
 
     public function test_declared_stream_vocabulary_supports_saved_views_without_a_filter_query(): void
     {
-        app(ParticleResourceRegistry::class)->register(new ParticleResource(key: 'stream', backing: DeclaredStreamFilters::class, data: ResourceFilterData::class, frame: true, readOnly: true));
+        app(ParticleResourceRegistry::class)->register(new ParticleResource(key: 'stream', backing: DeclaredStreamFilters::class, data: ResourceFilterData::class, readOnly: true));
         $this->assertFalse(DataFilter::registry()->has('stream'));
         DataFilter::options('stream-counts', fn (?string $search) => [['value' => '1', 'label' => $search ?? 'Stream']]);
         $this->getJson('frame/resources/stream/filters/schema')->assertOk()->assertJsonPath('savedViewsResource', 'saved-filters')->assertJsonPath('data.properties.count.x-filter.optionsRef', 'stream-counts');
@@ -445,7 +452,7 @@ class FrameResourceFiltersTest extends TestCase
         $this->deleteJson("frame/resources/saved-filters/records/{$id}")->assertNoContent();
         $this->getJson("frame/resources/saved-filters/records/{$id}")->assertNotFound();
         $this->assertFalse(DataFilter::registry()->has('stream'));
-        app(ParticleResourceRegistry::class)->register(new ParticleResource(key: 'unsupported', backing: EmptyStreamFilters::class, data: ResourceFilterData::class, frame: true, readOnly: true));
+        app(ParticleResourceRegistry::class)->register(new ParticleResource(key: 'unsupported', backing: EmptyStreamFilters::class, data: ResourceFilterData::class, readOnly: true));
         $this->getJson('frame/resources/unsupported/filters/schema')->assertOk()->assertJsonPath('savedViewsResource', null);
         $this->postJson('frame/resources/saved-filters', $this->payload('unsupported'))->assertNotFound();
     }
@@ -482,30 +489,34 @@ class FrameResourceFiltersTest extends TestCase
         $this->assertSame('Unexposed', $saved->fresh()->name);
     }
 
-    public function test_declared_nonframe_targets_cannot_gain_saved_metadata(): void
+    public function test_an_unlabelled_declared_target_is_addressable_and_offers_saved_views(): void
     {
-        app(ParticleResourceRegistry::class)->register(new ParticleResource(key: 'consumer', backing: FilterRecord::class, data: ResourceFilterData::class, frame: false));
+        // Ticket 17: there is no REST-only opt-out, so a readable but unlabelled resource is served by Frame.
+        app(ParticleResourceRegistry::class)->register(new ParticleResource(key: 'consumer', backing: FilterRecord::class, data: ResourceFilterData::class));
         DataFilter::registry()->registerDefinition(new FilterDefinition('consumer', ResourceFilterData::class, ResourceFilterQuery::class, FilterRecord::class));
-        $this->getJson('frame/resources/consumer/filters/schema')->assertNotFound();
-        $this->postJson('frame/resources/saved-filters', $this->payload('consumer'))->assertNotFound();
+        $this->assertFalse(app(ParticleResourceRegistry::class)->hasFramedResource('consumer'), 'unlabelled: never navigable');
+        $this->getJson('frame/resources/consumer/filters/schema')->assertOk()->assertJsonPath('savedViewsResource', 'saved-filters');
         $this->getJson('frame/resources/papers/filters/schema')->assertOk();
     }
 
-    public function test_frame_false_opt_out_is_membership_not_authorization(): void
+    public function test_frame_addressability_is_decided_by_the_read_policy(): void
     {
-        // The actor IS authorized for this resource (its policy passes), yet a typed `frame: false`
-        // resource is still 404 through Frame. That proves the 404 is the Frame-membership opt-out
-        // (ruling A / herd-frame-convergence ticket 17), NOT an authorization refusal — the two must not
-        // be conflated. On origin/main (has()/find() keyed on hasReadableResource) this returned 200.
-        Gate::define('authorized.optout', fn () => true);
+        // Ticket 17 removed the `frame: false` switch (ruling A's membership opt-out): Frame's answer for a
+        // readable resource is now the read policy's. Allowed reads 200; a denied actor is refused, not 404'd
+        // by a membership flag.
+        $allowed = true;
+        Gate::define('authorized.read', function () use (&$allowed): bool {
+            return $allowed;
+        });
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
-            key: 'authorized-optout', backing: FilterRecord::class, data: ResourceFilterData::class,
-            policy: 'authorized.optout', frame: false,
+            key: 'authorized-read', backing: FilterRecord::class, data: ResourceFilterData::class,
+            policy: 'authorized.read',
         ));
-        DataFilter::registry()->registerDefinition(new FilterDefinition('authorized-optout', ResourceFilterData::class, ResourceFilterQuery::class, FilterRecord::class));
+        DataFilter::registry()->registerDefinition(new FilterDefinition('authorized-read', ResourceFilterData::class, ResourceFilterQuery::class, FilterRecord::class));
 
-        $this->assertTrue(Gate::allows('authorized.optout'), 'the gate must pass so the 404 is membership, not authz');
-        $this->getJson('frame/resources/authorized-optout/filters/schema')->assertNotFound();
+        $this->getJson('frame/resources/authorized-read/filters/schema')->assertOk();
+        $allowed = false;
+        $this->getJson('frame/resources/authorized-read/filters/schema')->assertForbidden();
     }
 }
 

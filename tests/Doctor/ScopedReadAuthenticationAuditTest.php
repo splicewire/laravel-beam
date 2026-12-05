@@ -27,7 +27,6 @@ class ScopedReadAuthenticationAuditTest extends TestCase
             backing: Gadget::class,
             data: GadgetData::class,
             scope: fn ($query) => $query->where('user_id', 1),
-            frame: false,
         ));
 
         Route::get('api/gadgets', [ParticleController::class, 'index'])
@@ -59,7 +58,6 @@ class ScopedReadAuthenticationAuditTest extends TestCase
             data: GadgetData::class,
             scope: fn ($query) => $query->where('user_id', 1),
             publicRead: GadgetData::class,
-            frame: false,
         ));
 
         Route::get('api/gadgets', [ParticleController::class, 'index'])
@@ -86,7 +84,6 @@ class ScopedReadAuthenticationAuditTest extends TestCase
             backing: Gadget::class,
             data: GadgetData::class,
             scope: fn ($query) => $query->where('user_id', 1),
-            frame: false,
         ));
 
         Route::middleware('auth:sanctum')->get('api/gadgets', [ParticleController::class, 'index'])
@@ -111,7 +108,6 @@ class ScopedReadAuthenticationAuditTest extends TestCase
             backing: Gadget::class,
             data: GadgetData::class,
             scope: fn ($query) => $query->where('user_id', 1),
-            frame: false,
         ));
 
         Route::get('api/gadgets/{gadget}', [ParticleController::class, 'show'])
@@ -140,7 +136,6 @@ class ScopedReadAuthenticationAuditTest extends TestCase
             backing: Gadget::class,
             data: GadgetData::class,
             scope: fn ($query) => $query->where('user_id', 1),
-            frame: false,
         ));
 
         Route::get('frame/resources/{resource}', [FrameResourceController::class, 'index'])
@@ -168,7 +163,6 @@ class ScopedReadAuthenticationAuditTest extends TestCase
             backing: Gadget::class,
             data: GadgetData::class,
             scope: fn ($query) => $query->where('user_id', 1),
-            frame: false,
         ));
         Gate::policy(Gadget::class, GadgetPolicy::class);
 

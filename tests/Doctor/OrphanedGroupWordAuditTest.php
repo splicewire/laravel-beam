@@ -41,7 +41,6 @@ class OrphanedGroupWordAuditTest extends TestCase
             key: $key,
             backing: BeamParticle::class,
             data: 'Acme\\Data\\'.ucfirst($key).'Data',
-            frame: false,
             group: $group,
         ));
     }

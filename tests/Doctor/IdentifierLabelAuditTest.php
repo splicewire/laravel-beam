@@ -41,7 +41,6 @@ class IdentifierLabelAuditTest extends TestCase
             key: 'fixture-labels',
             backing: BeamParticle::class,
             data: IdentifierLabelResourceData::class,
-            frame: false,
         ));
     }
 

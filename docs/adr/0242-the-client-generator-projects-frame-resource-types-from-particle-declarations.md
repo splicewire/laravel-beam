@@ -29,3 +29,8 @@ a projection closure returning another shape or a custom handler widens that key
 `Omit<FrameResources, 'key'> & { key: FrameResourceEntry }`. A second frame producer's keys must also be added there.
 Per-realm `editData` overrides are not projected. These limits keep the type map a projection of declarations
 rather than another runtime producer or a second resource registry.
+
+**Note, 2026-12-05 (herd-frame-convergence ticket 17):** `ParticleResource`'s `frame` switch is removed.
+`hasAddressableResource()` is now readability alone, so "excluding `frame: false`" above no longer applies: every
+resource with a read Data class gets an entry, including the two that had opted out (accounts `me`, synthetic
+`synthetic-portfolios`). Their read policies still decide who may read them.

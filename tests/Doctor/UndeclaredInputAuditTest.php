@@ -40,7 +40,6 @@ class UndeclaredInputAuditTest extends TestCase
             key: $key,
             backing: BeamParticle::class,
             input: $input,
-            frame: false,
         ));
     }
 

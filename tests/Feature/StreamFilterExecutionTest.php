@@ -37,7 +37,7 @@ class StreamFilterExecutionTest extends TestCase
         $this->actingAs((new User)->forceFill(['id' => 1]));
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'boolean-stream', backing: BooleanStreamBacking::class, data: BooleanStreamRow::class,
-            frame: true, readOnly: true, showable: false, readPolicy: AuthenticatedReadPolicy::class,
+            readOnly: true, showable: false, readPolicy: AuthenticatedReadPolicy::class,
         ));
         Particle::mount('boolean-stream', 'boolean-stream')->only(['index']);
     }

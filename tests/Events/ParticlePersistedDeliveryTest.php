@@ -42,7 +42,6 @@ class ParticlePersistedDeliveryTest extends TestCase
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'widgets',
             backing: PersistedTestParticle::class,
-            frame: false,
         ));
 
         Bus::fake();
@@ -61,7 +60,6 @@ class ParticlePersistedDeliveryTest extends TestCase
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'other-widgets',
             backing: PersistedTestParticle::class,
-            frame: false,
         ));
     }
 

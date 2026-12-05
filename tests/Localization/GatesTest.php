@@ -57,7 +57,7 @@ function gatesHost(string $label = 'Reminders', string $singular = 'Reminder', ?
     app()->instance(ParticleOperationRegistry::class, $operations = new ParticleOperationRegistry);
     $resources->register(new ParticleResource(
         key: 'reminders', backing: Illuminate\Foundation\Auth\User::class, data: ReminderData::class,
-        label: $label, singularLabel: $singular, readOnly: true, frame: true,
+        label: $label, singularLabel: $singular, readOnly: true, 
     ), by: 'class:'.ReminderData::class);
     $operations->register(new ParticleOperation(
         resource: 'reminders', name: 'snooze', kind: OperationKind::Write, handle: fn () => [],
@@ -269,7 +269,7 @@ describe('the declaration checks (RULING-01, Downstream row for 12)', function (
         app()->instance(ParticleOperationRegistry::class, new ParticleOperationRegistry);
         $resources->register(new ParticleResource(
             key: 'gadgets', backing: Illuminate\Foundation\Auth\User::class, data: $data,
-            label: 'Gadgets', singularLabel: 'Gadget', readOnly: true, frame: true,
+            label: 'Gadgets', singularLabel: 'Gadget', readOnly: true, 
         ), by: 'class:'.$data);
         app()->instance(Splicewire\Beam\Nav\NavSectionRegistry::class, $sections = new Splicewire\Beam\Nav\NavSectionRegistry);
 

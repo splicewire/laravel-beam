@@ -78,9 +78,10 @@ class ParticleResourceRegistryAdapter implements Gated, RecordsRegistrants, Reso
     /**
      * Whether `$key` has a typed read declaration that can be projected as a Frame resource. A DTO-less
      * operation subject exists in the store but has no Frame resource projection; navigation metadata is
-     * not required for direct access. A resource that declared `frame: false` is a REST-only opt-out and
-     * is NOT addressable through Frame even for an authorized actor — see {@see
-     * ParticleResourceRegistry::hasAddressableResource()}. (An unlabelled typed resource stays addressable.)
+     * not required for direct access, and there is no REST-only opt-out: every readable resource is
+     * addressable, and the read policy decides who may read it (see {@see
+     * ParticleResourceRegistry::hasAddressableResource()}). An unlabelled typed resource is addressable
+     * but not navigable.
      */
     public function has(RegistryKey|string $key): bool
     {

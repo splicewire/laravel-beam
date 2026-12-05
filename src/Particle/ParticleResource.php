@@ -74,8 +74,8 @@ use Splicewire\Beam\Write\Contracts\MapsToModelAttributes;
  * which has since been merged up into this one class and deleted (RDU-01, RDU-07).
  *
  * A resource is **framed** — i.e. it lights up the `@schemastud/frame` editor in addition to REST — when
- * {@see isFramed()} is true (a non-empty {@see $label}, unless overridden by the explicit {@see $frame}
- * boolean). A REST-only surface leaves `label` empty; it stays a plain particle resource. Beam depends
+ * {@see isFramed()} is true, which is exactly a non-empty {@see $label}; there is no separate switch. A
+ * REST-only surface leaves `label` empty; it stays a plain particle resource. Beam depends
  * DOWN on frame (ADR-0156), so this class may reference `Schemastud\Frame\*` directly.
  *
  * @api
@@ -185,7 +185,6 @@ class ParticleResource implements HasRegistryKey
      * @param  bool|null  $deletable  whether Frame destroy is allowed, INDEPENDENT of $readOnly (ADR-0156 §83 delete-independent widening) — for a prune-but-not-create/edit list. null (default) follows the create gate (`!$readOnly`); an explicit true opens destroy on an otherwise not-creatable resource.
      * @param  bool|null  $editable  whether Frame update (in-place edit) is allowed, INDEPENDENT of $readOnly (ADR-0156 §83 edit-independent widening) — for a create-and-delete-but-not-edit resource (e.g. invitations). null (default) follows the create gate (`!$readOnly`); an explicit false closes in-place edit on an otherwise creatable resource.
      * @param  bool  $showable  whether Frame serves a per-record detail (`records/{id}`, show), INDEPENDENT of $readOnly and $editable (F04 show-independent widening) — so a `readOnly` INSPECT resource (e.g. `operator-customers`) still exposes a detail view even though it 405s store/update/destroy. Defaults true (readable ⇒ showable); set false to make a resource genuinely list-only (no detail route).
-     * @param  bool|null  $frame  explicit override for the {@see isFramed() framed} predicate: `true` forces the resource framed even with an empty label, `false` forces it REST-only even with a label; null (default) ⇒ framed iff the label is non-empty.
      * @param  string  $singularLabel  display SINGULAR for docs/titles, for the mass/irregular nouns the inflector mangles (`media` singularizes to "Medium"; declaring `singularLabel: 'Media'` titles the download op "Media Download"). Empty (default) ⇒ inflect from the label/key as before. Display-only: carries NO framing/nav semantics ({@see isFramed()} still reads {@see $label} alone).
      * @param  string|null  $routeKey  the column the `{id}` path segment resolves against for
      *                                 `show`/`update`/`destroy` — a **declared route key**, the resource
@@ -311,7 +310,6 @@ class ParticleResource implements HasRegistryKey
         public ?bool $deletable = null,
         public ?bool $editable = null,
         public bool $showable = true,
-        public ?bool $frame = null,
         public string $singularLabel = '',
         public ?string $routeKey = null,
         public ?string $handler = null,
@@ -497,13 +495,13 @@ class ParticleResource implements HasRegistryKey
      * Is this resource **framed** — i.e. does it light up the `@schemastud/frame` editor (nav + edit
      * surface via {@see toResourceDefinition()}) in addition to the REST transport?
      *
-     * By default a resource is framed iff it declares a non-empty {@see $label} (an editable resource is
-     * navigable). The explicit {@see $frame} boolean overrides that heuristic in either direction: pass
-     * `frame: true` to frame a label-less resource, `frame: false` to keep a labelled one REST-only.
+     * A resource is framed iff it declares a non-empty {@see $label}: a navigable resource has a name to
+     * show. There is no override. Framing governs navigation only; whether Frame serves the resource's
+     * routes follows readability ({@see ParticleResourceRegistry::hasAddressableResource()}).
      */
     public function isFramed(): bool
     {
-        return $this->frame ?? $this->label !== '';
+        return $this->label !== '';
     }
 
     /**

@@ -37,7 +37,6 @@ class UngatedResourceReadAuditTest extends TestCase
             backing: Gadget::class,
             data: GadgetData::class,
             scope: $scope,
-            frame: false,
         ));
     }
 

@@ -17,14 +17,19 @@ use Splicewire\Beam\Filters\SavedFilterResourceHandler;
 use Splicewire\Beam\Filters\SavedFilterService;
 use Splicewire\Beam\Particle\Attributes\ParticleResource;
 
-/** Contextual CRUD resource; an empty label and section keep it out of primary navigation. */
+/**
+ * Contextual CRUD resource. Its label frames it, so it stays in the Frame manifest, whose `contexts` carry the
+ * `can.create` that facets' Save View reads. `section: null` keeps it out of every navigation tree (ticket 17,
+ * DECISION Q1: a label with explicit no-nav placement, never a switch).
+ */
 #[ParticleResource(
     key: 'saved-filters',
+    label: 'Saved filters',
+    section: null,
     backing: SavedFilter::class,
     data: SavedFilterData::class,
     input: SavedFilterInputData::class,
     editData: SavedFilterEditData::class,
-    frame: true,
     handler: SavedFilterResourceHandler::class,
 )]
 #[TypeScript]

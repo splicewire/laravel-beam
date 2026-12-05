@@ -52,7 +52,6 @@ class SeatGateTest extends TestCase
             backing: SeatGateFeedBacking::class,
             data: WidgetGateData::class,
             policy: 'feed.read',
-            frame: true,
             readOnly: true,
             showable: false,
         ), ['tenant']);
@@ -77,7 +76,6 @@ class SeatGateTest extends TestCase
             backing: SeatGateScopedFeed::class,
             data: WidgetGateData::class,
             scope: fn ($query) => $query->where('owner_id', auth()->id()),
-            frame: true,
             readOnly: true,
             showable: false,
         ), ['tenant']);
@@ -106,11 +104,11 @@ class SeatGateTest extends TestCase
     {
         $this->app->make(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'catalog-feeds',
+            label: 'Catalog feeds',
             backing: SeatGateFeedBacking::class,
             data: WidgetGateData::class,
             policy: 'feed.read',
             routeName: 'catalog.index',
-            frame: true,
             readOnly: true,
             showable: false,
         ), ['tenant']);
@@ -128,11 +126,11 @@ class SeatGateTest extends TestCase
         Gate::policy(SeatGateScopedFeed::class, SeatGateScopedFeedPolicy::class);
         $this->app->make(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'studio',
+            label: 'Studio',
             backing: SeatGateScopedFeed::class,
             data: WidgetGateData::class,
             routeName: 'studio.index',
             scope: fn ($query) => $query->where('owner_id', auth()->id()),
-            frame: true,
             readOnly: true,
             showable: false,
         ), ['tenant']);
@@ -181,7 +179,6 @@ class SeatGateTest extends TestCase
             backing: SeatGateFeedBacking::class,
             data: WidgetGateData::class,
             policy: 'feed.read',
-            frame: false,
             readOnly: true,
             showable: false,
         ));
@@ -213,11 +210,11 @@ class SeatGateTest extends TestCase
         Gate::define('conj.read', fn (User $user): bool => in_array($user->getAuthIdentifier(), [1, 2], true));
         $this->app->make(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'conj-feeds',
+            label: 'Conjunctive feeds',
             backing: SeatGateFeedBacking::class,
             data: WidgetGateData::class,
             policy: 'conj.read',
             routeName: 'conj.index',
-            frame: true,
             readOnly: true,
             showable: false,
         ), ['tenant']);
@@ -251,7 +248,6 @@ class SeatGateTest extends TestCase
             data: WidgetGateData::class,
             policy: 'feed.read',
             routeName: 'conj-only.index',
-            frame: true,
             readOnly: true,
             showable: false,
         ), ['tenant']);

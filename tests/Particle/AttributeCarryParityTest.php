@@ -238,7 +238,6 @@ class CarryFixtureOp
     deletable: false,
     editable: false,
     showable: false,
-    frame: true,
     singularLabel: 'Carry fixture',
     routeKey: 'slug',
     handler: CarryFixtureHandler::class,

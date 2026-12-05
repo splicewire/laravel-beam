@@ -29,7 +29,6 @@ class GuestReadablePublicReadAuditTest extends TestCase
             backing: Gadget::class,
             data: GadgetData::class,
             publicRead: $publicRead,
-            frame: false,
         ));
     }
 

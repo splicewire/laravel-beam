@@ -648,23 +648,15 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
 
     /**
      * Whether an authorized caller can ADDRESS `$key` as a Frame resource: it has a read Data shape
-     * ({@see hasReadableResource()}) AND its `frame` is not EXPLICITLY false. `frame: false` is a declared
-     * REST-only opt-out ({@see ParticleResource::$frame}), so a typed resource that set it is NOT
-     * addressable through Frame even for an authorized actor — this is the Frame-membership gate, distinct
-     * from authorization. An UNLABELLED typed resource (`frame` null) stays addressable; only an explicit
-     * `frame: false` opts out, which is why this is narrower than {@see hasFramedResource()} (that also
-     * excludes unlabelled typed resources). This restores the opt-out that has()/find() lost when they
-     * moved to the readable predicate ahead of their planned second phase (herd-frame-convergence
-     * ticket 17); removing the frame switch entirely belongs to that later phase, not to this method.
+     * ({@see hasReadableResource()}). Frame membership follows readability alone; there is no REST-only
+     * opt-out (herd-frame-convergence ticket 17 removed the `frame` switch). Who may read is
+     * authorization's question, answered per request by the resource's read policy, never here. This is
+     * wider than {@see hasFramedResource()}, which also requires a nav label: an unlabelled typed
+     * resource is addressable but not navigable.
      */
     public function hasAddressableResource(string $key): bool
     {
-        $resource = $this->lookup($key);
-
-        return $resource !== null
-            && is_string($resource->data)
-            && $resource->data !== ''
-            && $resource->frame !== false;
+        return $this->hasReadableResource($key);
     }
 
     /**

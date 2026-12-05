@@ -49,7 +49,6 @@ class UngatedIndexReadTest extends TestCase
             scope: $scope,
             readPolicy: $readPolicy,
             project: fn (Gadget $gadget) => new GadgetData((string) $gadget->id),
-            frame: false,
         ));
     }
 

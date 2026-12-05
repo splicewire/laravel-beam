@@ -58,7 +58,6 @@ class EventTypeCatalogTest extends TestCase
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'widgets',
             backing: BeamParticle::class,
-            frame: false,
         ));
     }
 
@@ -175,7 +174,6 @@ class EventTypeCatalogTest extends TestCase
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'sprockets',
             backing: BeamParticle::class,
-            frame: false,
         ));
 
         $this->assertSame([], $registry->unresolvedPrefixes());
@@ -291,7 +289,6 @@ class EventTypeCatalogTest extends TestCase
             key: 'modelless',
             backing: new UnionBacking,
             readOnly: true,
-            frame: false,
         ));
 
         $registry = $this->registry();

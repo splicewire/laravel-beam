@@ -53,7 +53,6 @@ class RealmScopedResourceReadAbilityTest extends TestCase
             data: RealmVaultData::class,
             scope: fn (Builder $query): Builder => $query->whereNotNull($query->getModel()->getQualifiedKeyName()),
             policy: 'ux.author',
-            frame: true,
             readOnly: true,
         ));
         $operation = new ParticleOperation(

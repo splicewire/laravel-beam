@@ -97,7 +97,6 @@ class ParticleResource
      * @param  bool|null  $deletable  Frame destroy gate, INDEPENDENT of $readOnly (ADR-0156 §83 delete-independent widening); null follows the create gate
      * @param  bool|null  $editable  Frame update gate, INDEPENDENT of $readOnly (ADR-0156 §83 edit-independent widening); null follows the create gate
      * @param  bool  $showable  Frame per-record detail gate, INDEPENDENT of $readOnly/$editable (F04 show-independent widening); defaults true
-     * @param  bool|null  $frame  explicit override for the framed predicate: true forces framed even with an empty label, false forces REST-only even with a label; null ⇒ framed iff the label is non-empty
      * @param  string  $singularLabel  display SINGULAR for docs/titles when the inflector mangles the noun (`media` → "Medium"); empty ⇒ inflect from the label/key. Display-only — no framing/nav semantics
      * @param  string|null  $routeKey  the column `{id}` resolves against for show/update/destroy (e.g. `'slug'`); null ⇒ the primary key, today's path. A declared route key is the resource saying how it is NAMED — never where it is hung. Resolution still runs through the relative base query and the `scope` gate, so the column need only be unique per PARENT under a relative mount. See {@see \Splicewire\Beam\Particle\ParticleResource::$routeKey}
      * @param  class-string<FrameResourceHandler>|null  $handler  the Frame CRUD handler this resource is served by; null ⇒ {@see ParticleFrameResourceHandler}, the generic one. See {@see \Splicewire\Beam\Particle\ParticleResource::$handler} for why this is a declaration slot rather than a host-side lookup table
@@ -138,7 +137,6 @@ class ParticleResource
         public ?bool $deletable = null,
         public ?bool $editable = null,
         public bool $showable = true,
-        public ?bool $frame = null,
         public string $singularLabel = '',
         public ?string $routeKey = null,
         public ?string $handler = null,

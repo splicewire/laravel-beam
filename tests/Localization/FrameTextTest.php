@@ -66,7 +66,7 @@ class FrameTextTest extends TestCase
             label: 'Lockers', singularLabel: 'Locker', readOnly: true,
         ), ['ops', 'tenant']);
         $registry->register(new ParticleResource(
-            key: 'bins', backing: FrameTextBin::class, data: FrameTextBinData::class, readOnly: true, frame: true,
+            key: 'bins', backing: FrameTextBin::class, data: FrameTextBinData::class, readOnly: true, 
         ));
 
         $operations = $this->app->make(ParticleOperationRegistry::class);
