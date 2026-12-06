@@ -293,7 +293,8 @@ the request and answers with a canned body, and compare with `expect`:
 
 ## 11. Version 1 leaves out
 
-- Streaming (server-sent event) operations. None is registered; the fixture work measures this.
+- Streaming (server-sent event) operations. Whether any registered operation streams is not yet measured. The fixture
+  work measures it, and an operation that does stops generation until this document covers it.
 - The device-flow helper and webhook signature verification.
 - The client-side rate limit (500 a minute, 5,000 a day in PHP). The platform's own limits still apply.
 - `typedAliases`, alias files, factories, the resource-level `body` hint and spine adapters.
