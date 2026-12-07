@@ -7,8 +7,8 @@ use PHPUnit\Framework\TestCase;
 /**
  * The fixture is four files written by one run of the flagship's `sdk:capture-model`. Every other test in this
  * directory reads them, so this one checks what those tests assume: the files belong together, they came from a
- * committed tree, and the model is the wrapped one (each operation says where its parameters travel and which media
- * types it takes and answers with).
+ * committed tree, and the model is the wrapped one (each operation says where its parameters travel, which media
+ * types it takes and answers with, and which stream its route declares).
  *
  * It does not check that the fixture is current, and it cannot check that `php-client.json` is what the PHP generator
  * emits from the other two: that generator needs classes only the host installs, so the host's capture command checks
@@ -131,6 +131,44 @@ class FlagshipSdkFixtureTest extends TestCase
                 $this->assertIsList($mediaTypes, $key);
             }
         }
+    }
+
+    public function test_every_operation_says_which_stream_its_route_declares(): void
+    {
+        foreach (FlagshipSdkFixture::model()['operations'] as $operation) {
+            $key = self::key($operation);
+            $this->assertArrayHasKey('streamEvents', $operation['meta'] ?? [], $key);
+
+            // Null would say the host had no route to read. Every operation of a captured model has one.
+            $this->assertIsList($operation['meta']['streamEvents'], $key);
+            foreach ($operation['meta']['streamEvents'] as $event) {
+                $this->assertIsString($event, $key);
+                $this->assertNotSame('', $event, $key);
+            }
+        }
+    }
+
+    /**
+     * The host reads the stream from its router and the media types from the spec. An all-empty `streamEvents` would
+     * look the same whether no route streams or the reader read nothing, so the two readings are held to each other
+     * where they overlap.
+     */
+    public function test_every_operation_the_spec_shows_as_an_event_stream_has_a_route_that_declares_one(): void
+    {
+        $shown = [];
+        $undeclared = [];
+        foreach (FlagshipSdkFixture::model()['operations'] as $operation) {
+            if (! in_array('text/event-stream', array_merge(...array_values($operation['meta']['responseContent'] ?: [[]])), true)) {
+                continue;
+            }
+            $shown[] = self::key($operation);
+            if ($operation['meta']['streamEvents'] === []) {
+                $undeclared[] = self::key($operation);
+            }
+        }
+
+        $this->assertNotEmpty($shown, 'the fixture holds no event-stream operation, so this check compares nothing');
+        $this->assertSame([], $undeclared);
     }
 
     /**

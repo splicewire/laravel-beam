@@ -35,9 +35,6 @@ final class FlagshipSdkFixture
     }
 
     /**
-     * @return array<string, mixed>
-     */
-    /**
      * The PHP client the host generated from the model and the options: file path to file contents, in path order.
      *
      * @return array<string, string>
@@ -47,6 +44,11 @@ final class FlagshipSdkFixture
         return self::read('php-client.json');
     }
 
+    /**
+     * The host commit, the installed package commits, and the digests and counts of the other three files.
+     *
+     * @return array<string, mixed>
+     */
     public static function provenance(): array
     {
         return self::read('provenance.json');

@@ -31,11 +31,17 @@ generated from the wrapped model is byte-identical to the one generated from the
 | `parameterLocations` | one `{name, in}` for each entry of `params`, in the same order. `in` is the OpenAPI location: `path`, `query`, `header` or `cookie` |
 | `requestContent` | the request body's media types, in spec order. Empty when the operation has no body |
 | `responseContent` | each status the spec declares, with its media types. Empty when the spec declares no response |
+| `streamEvents` | the event names the operation's route declares as a stream, in declaration order. Empty when the route declares none. `null` when the host has no route for the operation, so nothing was read |
 | `unnamedParameters` | present only when it is not zero: how many parameter entries of the spec the model does not carry |
+
+The first three are read from the spec. `streamEvents` is read from the host's router with
+`RouteReturnType::streamsFor()`, the reading beam's client manifest uses, because the spec does not show every stream
+(section 11).
 
 The source records and does not judge. The resolver refuses, and only for a registered operation: a `header` or
 `cookie` parameter (section 3), an unnamed parameter, a request media type other than `application/json` and
-`multipart/form-data` (the body kinds of section 2 cover no other), and a `text/event-stream` response (section 11).
+`multipart/form-data` (the body kinds of section 2 cover no other), and a stream (section 11): a `streamEvents` that
+is not an empty list, or a `text/event-stream` response.
 
 From `requests` hints the new stacks read `collapseBody`, `pathParams`, and under `resource`: `raw`, `typed`,
 `parameters`, `bind`, `result` and `variants`. They ignore `adapter`, `typedAliases` and the resource-level `body`
@@ -310,12 +316,16 @@ the request and answers with a canned body, and compare with `expect`:
 
 ## 11. Version 1 leaves out
 
-- Streaming (server-sent event) operations. A registered operation whose spec declares a `text/event-stream` response
-  stops generation until this document covers it. Measured on the fixture (`splicewire/splicewire-app` `680a0435a1`,
-  2026-12-06): the spec declares one on 2 of 623 operations and on none of the 96 registered. The spec does not show
-  every stream: a handler that returns a streamed response it builds itself appears with its JSON responses only. So
-  the refusal catches a declared stream and no other, and registering a streaming route is a change to this document
-  first.
+- Streaming (server-sent event) operations. A registered operation stops generation until this document covers it
+  when its route declares a stream (`streamEvents` holds event names), when the host had no route to read for it
+  (`streamEvents` is `null`), or when its spec declares a `text/event-stream` response. Measured on the fixture
+  (`splicewire/splicewire-app` `5e765013a7`, 2026-12-06): the routes of 3 of 623 operations declare a stream, and
+  none of the 3 is among the 96 registered. The spec shows `text/event-stream` on 2 of the 3. The third,
+  `POST /splice/tower/threads/{id}/completions/stream`, declares four events with `->beam()->streams()` and appears in
+  the spec with a `503` JSON response only: the spec generator reads a `#[StreamsFromData]` attribute and a Stream
+  operation's `output:`, and does not read a stream declared on the route. So the refusal reads the route and not only
+  the spec. A route that streams and declares nothing to beam is seen by neither reading, so registering a streaming
+  route is still a change to this document first.
 - The device-flow helper and webhook signature verification.
 - The client-side rate limit (500 a minute, 5,000 a day in PHP). The platform's own limits still apply.
 - `typedAliases`, alias files, factories, the resource-level `body` hint and spine adapters.

@@ -6,7 +6,7 @@ Never edit them by hand, and never commit some of them without the others.
 
 | File | Holds |
 | --- | --- |
-| `model.json` | The model both stacks read, as every generator receives it (`CodegenModel::toArray()`): the host's OpenAPI model, wrapped by the source that adds `meta.parameterLocations`, `meta.requestContent`, `meta.responseContent` and, when it applies, `meta.unnamedParameters` to each operation |
+| `model.json` | The model both stacks read, as every generator receives it (`CodegenModel::toArray()`): the host's OpenAPI model, wrapped by the source that adds `meta.parameterLocations`, `meta.requestContent`, `meta.responseContent`, `meta.streamEvents` and, when it applies, `meta.unnamedParameters` to each operation |
 | `options.json` | `codegen.options.splicewire-client` without `source` and `out_dir`, which name the host |
 | `php-client.json` | The PHP client `SplicewireClientGenerator` emits from those two: file path to file contents, in path order |
 | `provenance.json` | The host commit, the installed package commits, and the digests and counts of the other three |
@@ -22,7 +22,8 @@ typed methods need them. So the host generates it, checks it, and freezes it her
 
 ## Regenerating
 
-Beam cannot build the model either, because the model comes from the host's routes. In a worktree of
+Beam cannot build the model either, because the model comes from the host's routes: the spec is generated from them,
+and `meta.streamEvents` is read from the host's router. In a worktree of
 `splicewire/splicewire-app` whose `vendor/` matches its lock, on a clean tree:
 
 ```sh
