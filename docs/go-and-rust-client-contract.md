@@ -277,14 +277,14 @@ the model's 562 components carry the suffix, and no two hashes under one short n
 | Part | Rule |
 | --- | --- |
 | URL | the base URL without a trailing `/`, then the path |
-| Path argument | percent-encoded as one path segment |
+| Path argument | percent-encoded as one path segment. An empty value, `.` and `..` are a configuration error, because none of them is sent as one segment |
 | Query argument | sent unless its value is null. Strings as written, integers in decimal, booleans as `1` and `0`, floats in the shortest form (`1.0` is `1`). A list is `key[0]=a&key[1]=b`. A family argument is a string-to-string map sent as `prefix[key]=value` |
 | JSON body | every body argument is a member, always. An unset optional argument sends its `unset` value |
 | Collapsed body | the one argument is the body, sent as given |
 | Multipart body | the file argument is one part with a file name. A list is one part per element under the same name. A null scalar is left out. A boolean is `1` or `0` |
 | No body | no body and no `Content-Type` |
 | Headers | `Accept: application/json` always. `Content-Type` comes from the body kind and is never set client-wide |
-| Auth | bearer: `Authorization: Bearer <token>`. Guest: `X-Guest-Token: <token>`. Never both |
+| Auth | bearer: `Authorization: Bearer <token>`. Guest: `X-Guest-Token: <token>`. Never both. A client with no token sends neither |
 
 **The `unset` value** of an optional argument is, in order: the default the spec declares for it (`meta.parameterDefaults`,
 which is `null` for an optional nullable property); otherwise `null` for a string, uuid, int, float, bool or enum;
@@ -359,15 +359,32 @@ A method's return is resolved in this order:
 
 A list method returns the items. It does not page: the caller passes `page` and `perPage` as in PHP.
 
-Every method returns an error for a response outside 200 to 299. There are four kinds of error, the same in both
+**Reading a 2xx body** follows the PHP client. An empty body reads as an empty object, and a body that is not JSON is
+a decode error.
+
+| Return | Reads | When the value is not there |
+| --- | --- | --- |
+| A record | `data` | a missing or null `data` is read as an empty object, so a record with a required member is a decode error in Rust and zero values in Go |
+| A list of records | `data` | a missing or null `data` is an empty list. A `data` that is anything but a list is a decode error (section 10) |
+| Untyped JSON | the value at `result.path`, or the body | a list or an object comes back as it is. Anything else, a missing value included, comes back as an empty list |
+| A string | the value at `result.path`, or the body | anything but a non-empty string is a decode error |
+
+`result.path` is tried as one member name first and then as dotted segments, where a whole-number segment indexes a
+list. A member that `result.required` names must hold a non-empty string, which is the check PHP makes.
+
+Every method returns an error for a response outside 200 to 299. There are five kinds of error, the same in both
 languages:
 
 | Kind | When | Carries |
 | --- | --- | --- |
+| Configuration | the client or a request is set up wrongly (section 7 lists the cases). Nothing is sent | a message |
 | Transport | the request did not complete | the cause |
 | API | a status outside 200 to 299 with no declared refusal matching | status, headers, body bytes |
-| Refusal | the operation declares a refusal for this status and the body is a JSON object holding every member that refusal requires | status and the decoded component |
+| Refusal | the operation declares a refusal for this status, the body is a JSON object holding every member that refusal requires, and the body decodes to the component | status, the decoded component and the response |
 | Decode | a 2xx body that does not decode to the return type | the response |
+
+A required member that is present and `null` counts as held, as `array_key_exists` does in PHP. A body that matches
+no refusal declared for its status is the API error; a refusal is never a decode error.
 
 One refusal type is emitted per declared component. A caller reaches it with `errors.As` in Go and
 `Error::refusal::<T>()` in Rust. Every method of an operation carries the refusals the operation declares
@@ -394,8 +411,24 @@ The runtime is hand-written, small, and has no generated code in it.
 | Cancellation | `context.Context` is the first argument of every method | dropping the future |
 
 - A guest client refuses an empty token and refuses a bearer token. Its base URL is the tenant's own host.
-- A custom transport replaces the default timeouts with whatever it does itself.
-- TLS is always verified. A caller who needs otherwise supplies a transport.
+- A client with no token is allowed and sends no auth header. A blank token is refused and is not read as none.
+- **Send returns what a method returns.** A request carries the refusals its operation declares, so a request sent
+  through the runtime gets the API or the refusal error for a response outside 200 to 299, and that error carries the
+  response.
+- **A configuration error** is returned before anything is sent for: a base URL that is not an absolute `http` or
+  `https` URL, or that carries a user name, a password, a query string or a fragment; a blank token, or one that holds
+  a control character; a guest client given a bearer token; a path argument that is empty, `.` or `..`; an argument
+  that cannot be written as JSON; and a bound argument set to another value (section 3). The base URL is used with
+  surrounding space and trailing `/` removed.
+- A custom transport replaces the default timeouts with whatever it does itself. In Rust, `.transport(t)` together
+  with `.timeout(d)` or with `.reqwest(client)` is a configuration error. `.reqwest(client)` with `.timeout(d)` puts
+  that limit on each request; without it the caller's client keeps its own limits. The defaults are the public
+  constants `DEFAULT_TIMEOUT` and `DEFAULT_CONNECT_TIMEOUT`.
+- TLS is verified by the client the runtime builds, and no setting turns that off. A caller's own HTTP client or
+  transport keeps its own settings.
+- **A recording transport is part of the runtime** (`Recorder` in Rust). It keeps each request it is given and answers
+  from a list of canned responses. The runtime's own tests, the generated conformance tests (section 9) and a
+  caller's tests use the same one, and none of them opens a connection to anything but the local machine.
 - The Rust request holds its body as a value (`None`, `Json`, `Multipart(parts)`), and the default transport encodes
   it. The Go request is a `*http.Request` by the time it reaches the seam.
 - Dependencies: Go uses the standard library only. Rust uses `reqwest`, `serde` and `serde_json`. Neither depends on
@@ -483,8 +516,12 @@ the request and answers with a canned body, and compare with `expect`:
 ## 10. Deliberate differences from the PHP client
 
 - A path argument is percent-encoded; PHP interpolates it as written. The corpus uses unreserved values, so it does
-  not exercise the difference.
-- A non-2xx response is always an error. PHP's raw methods return the response and only its typed methods throw.
+  not exercise the difference. An empty path argument, `.` and `..` are refused; PHP interpolates those too.
+- A non-2xx response is always an error, for a request sent through the runtime too. PHP's raw methods and its
+  `send` return the response, and only its typed methods throw.
+- A blank bearer token is a configuration error. PHP reads it as no token and sends the request without one.
+- A list method whose `data` is neither missing nor a list is a decode error. PHP returns an empty list for a scalar
+  and takes an object's members as the items.
 - Typed values are generated from the spec's components. PHP's typed methods return hand-written spine classes.
 - A query family's values are strings. PHP accepts any value there, including a nested array.
 - A declared refusal is told apart on every method. PHP tells one apart only in a typed method that has no `result`
