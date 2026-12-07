@@ -1,0 +1,21 @@
+{
+    "stack": "splicewire-client-go",
+    "contract": 1,
+    "counts": {
+        "services": 2,
+        "requests": 10,
+        "methods": 11,
+        "types": 2,
+        "enums": 0,
+        "refusals": 1,
+        "untypedFields": 0,
+        "droppedParameters": 1
+    },
+    "files": [
+        "api/client.go",
+        "api/enums.go",
+        "api/things_service.go",
+        "api/types.go",
+        "api/uploads_service.go"
+    ]
+}

@@ -129,6 +129,8 @@
         "test": "@php vendor/bin/pest",
         "docs:examples": "@php tests/regenerate-data-examples.php",
         "lang:plural-fixture": "@php tests/regenerate-plural-fixture.php",
+        "polyglot:go-client": "@php tests/prove-go-client.php",
+        "polyglot:go-golden": "@php tests/regenerate-go-golden.php",
         "polyglot:rust-client": "@php tests/prove-rust-client.php",
         "polyglot:rust-golden": "@php tests/regenerate-rust-golden.php",
         "polyglot:rust-layout": "@php tests/prove-rust-layout.php",

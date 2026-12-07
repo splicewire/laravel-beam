@@ -82,12 +82,23 @@ an identifier or a `returns` other than `raw`, or sets `returns: raw` where no m
 would change nothing. The option is never given to the PHP generator. The parity comparison (section 2) is given it,
 and does not compare a name or a return it overrides.
 
-**The `deny` option.** A glob is matched against a generated path, written from the repository root. In Rust a glob
-that matches `src/api/<module>.rs` leaves that domain out whole: its file, its `pub mod` line and its accessor on the
-client. Records and enums are not filtered, so a type only that domain reaches is still written. A glob that matches
-`MANIFEST.json`, `src/api/mod.rs`, `src/api/types.rs` or `src/api/enums.rs` stops generation, because every other
-generated file is written against those four, and so does an entry that is not a non-empty string (`denyGlob`,
-section 12). The manifest's file list follows `deny`. Its counts do not: they are the surface's.
+**The `deny` option.** A glob is matched against a generated path, written from the repository root. In Rust a glob that
+matches `src/api/<module>.rs` leaves that domain out whole: its file, its `pub mod` line and its accessor on the client.
+In Go a glob that matches `api/<domain>_service.go` leaves that domain out whole: its file, its field on the client and
+its line of `NewClient`. Records and enums are not filtered, so a type only that domain reaches is still written. A glob
+that matches `MANIFEST.json`, `src/api/mod.rs`, `src/api/types.rs` or `src/api/enums.rs` (in Go `MANIFEST.json`,
+`api/client.go`, `api/types.go` or `api/enums.go`) stops generation, because every other generated file is written
+against those four, and so does an entry that is not a non-empty string (`denyGlob`, section 12). The Go emitter checks
+a domain's name and that it has a method before it applies `deny`, so a domain a glob leaves out can still stop
+generation for either. The manifest's file list follows `deny`. Its counts do not: they are the surface's.
+
+**The `module` option.** A generated Go file that calls the runtime imports it as `<module>/runtime`. The option is
+written nowhere else: the emitter does not write `go.mod`, whose `module` line has to say the same. The option has to
+have the shape below, or generation stops (`modulePath`, section 12). The shape is narrower than what the `go` command
+takes, so that the path is written into an import as it is: at most 255 characters; first a host name of lower-case
+ASCII letters, digits and `-` with at least one `.` in it; then elements of ASCII letters, digits, `-`, `_` and `.`
+joined by `/`, none of them empty and none beginning or ending with a `.`. A path that ends in `/v0` or `/v1`, or in a
+version written with a zero in front (`/v02`), is refused as well: the first major version Go writes in a path is `/v2`.
 
 ## 2. The surface description
 
@@ -251,6 +262,16 @@ required field derives `Default`, so a caller writes the fields it sets and `..D
 required field has no `Default`. It has `new(…)`, which takes the required fields in order and leaves the others
 unset.
 
+**The Go signature.** The first parameter of every method is a `context.Context`. A positional argument is `string` for
+a string or a uuid, `int64` for an int and the enum's own type, by value, for an enum. The input follows the positional
+arguments and is passed by value. Its fields are the body arguments and then the query arguments. A required one has its
+type as it is, so one a caller does not set is sent as Go's zero value (`""`, `0`, `false`). An optional one is a
+pointer, and `runtime.Ptr(value)` makes one from a constant. A list, a map and untyped JSON are never pointers: `nil` is
+unset, and in a JSON body a required list or map that is `nil` is sent empty (`[]` or `{}`), never as `null`. The file
+of an upload is a `runtime.File`. An input has no constructor: its zero value is every field unset. A method returns its
+value and an `error`: a record by value, a list of records as a slice, untyped JSON as `json.RawMessage`, a string as
+`string` and the raw response as `*runtime.Response`. With an error the value is the zero value of its type.
+
 **Binds.** A method with `bind` sends the bound constant for that argument. A bound path argument is not a parameter
 of the method. A bound argument of the input stays a field of it: left unset it takes the constant, and set to a
 different value it makes the method return a configuration error before sending. A bound field that is required has
@@ -260,6 +281,14 @@ to be given, and has to hold the constant. The file of an upload cannot be bound
 same holds for a default the spec declares for a query argument or a multipart part. An emitter stops where one is not
 (`bindValue` and `argumentHasNoHelper`, section 12). A JSON body member is the exception: its unset value is sent as
 the JSON the spec gives, whatever the member's type.
+
+**Go constants.** The Go emitter writes a bound value or a declared default as a Go constant, so the value has to have
+one that sends the same bytes: a string that is UTF-8, a whole number, a number with a fraction that is finite and is
+not negative zero, a boolean, or a declared case of an enum, which is written as that case's constant. Anything else
+stops generation as above. For a JSON body member the emitter writes a constant where the unset value is one of the
+member's type and the value as JSON text where it is not, so negative zero is sent there as `-0.0`. An unset value JSON
+has no form for (a number that is not finite, a string that is not UTF-8) stops generation there too
+(`argumentHasNoHelper`).
 
 **Uploads.** The file of a multipart request is one argument, which `resource.parameters` may rename. The PHP request
 has a second parameter for the file's name (`fileName`); in Go and Rust the file value carries its own name, so a
@@ -314,6 +343,40 @@ marks below, and stops (section 12) where it has no mark:
 A request's builder (section 6) is a function of its domain's module, named for the request in `snake_case`:
 `fragments::update_fragment`.
 
+**Go names.** A name is split into words as a Rust name is, and a digit stays with the word before it. Each word is
+capitalised, and a word of the initialism table is written in capitals: `mix_media_id` is `MixMediaID`, and
+`stem_media_ids` is `StemMediaIds`, because `ids` is not in the table. Everything generated is one package, `api`, so
+every type, constant and function shares one scope. The emitter settles what Go, `go vet` or that one scope would refuse
+with the marks below, and stops (section 12) where it has no mark:
+
+- An exported name that would begin with a digit takes a leading `N` (`2fa` is `N2fa`), and a positional argument a
+  leading `n`. A name with no ASCII letter or digit stops generation (`emptyName`).
+- A positional argument takes a trailing underscore when it is a Go keyword, a predeclared identifier (`string`, `len`,
+  `nil`), a name the generated function uses itself (`ctx`, `err`, `found`, `input`, `request`, `response`, `s`) or a
+  package the file imports (`context`, `json`, `runtime`). A field of an input is never renamed for this.
+- A field of a record that would be `Error` or `MarshalJSON` is `Error_` or `MarshalJSON_`, in every record, because a
+  record can have a method of either name (section 5).
+- A method that would be `GobDecode`, `GobEncode`, `MarshalJSON`, `UnmarshalJSON`, `ReadByte`, `ReadRune`, `UnreadByte`,
+  `UnreadRune` or `WriteByte` stops generation (`reservedName`): `go vet` holds a method of that name to the signature
+  of a standard interface. `MarshalXML` and `UnmarshalXML` are on `go vet`'s list as well and cannot arise, because the
+  casing writes that word `Xml`.
+- Anything in the package that would be named `Client` or `NewClient` stops generation (`reservedName`), and so does a
+  domain whose field on the client would be `Do`. The generated client has those three itself (section 8).
+- A domain's service is `<Domain>Service`, and its file is the domain's words in lower case joined by `_`, then
+  `_service.go` (`context_scopes_service.go`). The ending keeps the file from being a test file, from carrying a build
+  constraint in its name (`_linux.go`) and from being one of the files every client has. A domain with no method stops
+  generation (`emptyService`).
+- A request's builder (section 6) is the function `<Domain><Request.name>Request`, named as the input is and for the
+  same reason. An enum's case is the constant `<Enum><Case>`. A negative number is named for its digits: the case `-1`
+  of `Kind` is `Kind1`.
+- Two items Go would give one name stop generation (`nameTwice`): any two of the package's records, enums, constants,
+  services, inputs and builders; two domains with one field on the client; two fields of a record or of an input; two
+  methods of a service; and two path arguments of a request. The package's names are claimed in a fixed order (the
+  records, the enums and their constants, then each domain's service with its requests' builders and inputs, in registry
+  order), and the message names the one that came second and what already has the name. The resolver has already refused
+  most of these (section 3). The emitter checks them again because it compares the names as Go spells them, and across
+  the one package: `2fa` beside `n2fa`, or a record named `ThingsService` beside a domain named `Things`.
+
 **Type names.** A type is named for its component's short name. The spec hash-suffixes some components
 (`Name__<64 hex>`); the suffix is dropped. If any other component of the model has that short name, whether or not a
 registered operation reaches it, the type keeps the first eight hex digits as `Name_<8 hex>`. The name is settled
@@ -364,7 +427,7 @@ unset parameters absent.
 | `bool` | `bool` | `bool` |
 | `timestamp` | `string`, as sent | `String`, as sent |
 | `bytes` | not written (below); a multipart file is `runtime.File` | not written (below); a multipart file is `runtime::File` |
-| `json` | `json.RawMessage` in a response, `any` in an input | `serde_json::Value` |
+| `json` | `any` as an input's own field, and in a list or a map there; `json.RawMessage` in a record and in a return | `serde_json::Value` |
 | `list` of T | `[]T` | `Vec<T>` |
 | `map` of T | `map[string]T` | `BTreeMap<String, T>` |
 | `optional` T | `*T`; a list or map stays as it is and `nil` means unset | `Option<T>` |
@@ -380,14 +443,26 @@ unset parameters absent.
   arguments of the request. A record a caller passes as an argument, or inside one, is sent with the fields the caller
   set, as the array a PHP caller builds is. In Rust every optional field of a record carries
   `#[serde(skip_serializing_if = "Option::is_none")]`. So version 1 cannot send `null` for such a field (section 11).
-- **`bytes` is not written.** The model's `bytes` is a string the spec marks as binary, and neither the spec nor the
-  PHP client says how one is spelled inside JSON. A field or an argument of that type stops generation in the emitter
-  (`typeHasNoRustForm` in Rust) until this document says. The fixture reaches none. The file of an upload is `file`,
-  not `bytes`, and is the runtime's `File`; a `file` anywhere else stops generation the same way.
+- **`bytes` is not written.** The model's `bytes` is a string the spec marks as binary, and neither the spec nor the PHP
+  client says how one is spelled inside JSON. A field or an argument of that type stops generation in the emitter
+  (`typeHasNoRustForm` in Rust, `typeHasNoGoForm` in Go) until this document says. The fixture reaches none. The file of
+  an upload is `file`, not `bytes`, and is the runtime's `File`; a `file` anywhere else stops generation the same way.
 - **Rust records and enums.** A record derives `Clone`, `Debug`, `PartialEq`, `serde::Serialize` and
   `serde::Deserialize`. An enum derives `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash`, has `as_str()` or `as_i64()`,
   and converts from `&str` or `i64`. An enum with no case, or with a case that is not a value of its backing type,
   stops generation (`enumCases`).
+- **Go records and enums.** A record is a struct, and each field carries its wire key in a `json` tag, with `,omitempty`
+  on an optional field. A wire key has to be one that every Go the client builds on reads the same way from a tag: ASCII
+  letters, digits, spaces and punctuation other than a comma, a quote of either kind, a backtick and a backslash. Any
+  other stops generation (`fieldKey`). Measured on go1.22.12 and go1.27.4, 2026-12-07: for a field tagged `json:"a'b"`
+  the first sends the member under the Go field's name and the second leaves the member out. A letter outside ASCII is
+  refused because each Go decides what a letter is with its own Unicode tables. Untyped JSON in a record is
+  `json.RawMessage`, wherever the record travels. A record that holds a list or a map writes its own JSON
+  (`MarshalJSON`, through `runtime.Encode`), because Go sends a `nil` list as `null` and `omitempty` leaves out an empty
+  one: a required list or map that is `nil` is sent empty, and an optional one is left out only when it is `nil`. A
+  record that is a refusal has `Error() string` on its pointer (section 6). An enum is a named `string` or `int64` with
+  one typed constant per case. An enum with no case, with a case that is not a value of its backing type, with a string
+  case that is not UTF-8, or backed by neither a string nor an int stops generation (`enumCases`).
 - **Enums accept values they do not know.** A Go enum is a named string, so an unknown value passes through. The Rust
   emitter writes `Serialize` and `Deserialize` by hand so `Unknown` keeps the value it received.
 - **What is emitted.** A record or an enum is emitted when a registered operation reaches it: through an argument, a
@@ -555,6 +630,15 @@ The runtime is hand-written, small, and has no generated code in it.
   | A bound argument | `runtime.Bind` for an optional field of the input and `runtime.BindRequired` for a required one. Each returns the configuration error, which the method returns before it builds a request |
   | A refusal | `runtime.RefusalOf[T](status, members...)`, then `request.Refusal` |
   | A return | `runtime.Data[T](response)` for a record and `runtime.DataList[T]` for a list of records; `response.Find()` or `FindAt(path)` for a `result` hint, then `Found.Requires(member)` and `JSON()` or `Text()` |
+  | A record that writes its own JSON | `runtime.Encode(value)` (section 5) |
+
+  `Opt`, `Or` and `OrJSON` are what `_opt`, `_or` and `_or_json` are above. Go has no `Opt` form for a list, a family or
+  a list of parts, because `nil` is already unset there. A required list or map of a JSON body is sent with
+  `MemberOrJSON` or `PayloadOrJSON`, so one that is `nil` is sent as `[]` or `{}`. `runtime.Encode` writes `<`, `>` and
+  `&` as they are, where Go's own encoder writes an escape for each, so a record inside a body is the same bytes as any
+  other member. `runtime.Ptr(value)` is for a caller, and no generated code calls it: an optional field is a pointer,
+  and Go before 1.26 has no expression for a pointer to a constant. An argument with no helper stops generation as it
+  does in Rust (`argumentHasNoHelper`).
 - Dependencies: Go uses the standard library only. Rust uses `reqwest`, `serde` and `serde_json`. Neither depends on
   Laravel Go or Laravel Rust. Each client's minimum toolchain is whatever its own dependencies need. The Rust crate's
   is Rust 1.85, the highest its dependencies declare. The Go module has no dependency, so its own code sets the
@@ -576,7 +660,7 @@ splicewire/go-connector                      splicewire/rust-connector
                      types, enums, refusals                          types, enums, refusals
   conformance/                                 conformance/
     cases/        R  <Domain>.json               cases/           R  <Domain>.json
-                                               tests/conformance/
+  example_test.go    hand-written              tests/conformance/
                                                  table.rs         G  how each method is called
                                                  main.rs, replay.rs  hand-written
                                                examples/             hand-written
@@ -590,8 +674,15 @@ program in that repository that calls a server: it is run by hand against a fres
 `composer polyglot:rust-client` compiles the examples for the committed model and leaves them out of the copy for any
 other model, because they name services only the committed model has.
 
+The Go repository's `example_test.go`, at its root, holds the examples `go doc` shows for the package. They are written
+against the services the repository commits, and `go test` runs them through the runtime's recorder.
+`composer polyglot:go-client` compiles and runs the file for the committed model and leaves it out of the copy for any
+other model, for the same reason.
+
 `splicewire.go` and `src/lib.rs` are hand-written and thin: they join the runtime and the generated code so a caller
-builds one client. In Go, `splicewire.New(baseURL, opts...)` returns the generated `*api.Client`.
+builds one client. In Go, `splicewire.New(baseURL, opts...)` returns the generated `*api.Client`, and
+`splicewire.NewGuest(tenantBaseURL, guestToken, opts...)` returns one for a guest. Both hand the runtime's client to
+`api.NewClient`, and neither names a service, so the file is the same for every model.
 
 **Manifest.** Each stack writes `MANIFEST.json` at the repository root. It holds the stack id, the contract version,
 the surface's `counts` (services, requests, methods, types, enums, refusals, untyped fields and dropped parameters),
@@ -610,6 +701,13 @@ runtime's `Client`, in registry order. `types.rs` holds every record and `enums.
 file named for its module, holding the service with its methods and then, for each request, its input and its
 builder. A generated file reaches the runtime as `crate::runtime` and its siblings as `super::types` and
 `super::enums`. `src/lib.rs` declares `pub mod api;`.
+
+**The Go files.** Everything generated is one package, `api`. `client.go` carries the package comment and holds
+`Client`, which has one field per domain in registry order; `NewClient(*runtime.Client)`; and `Client.Do`, which sends a
+request a builder returned and gives back the response as it came. `types.go` holds every record and `enums.go` every
+enum with its constants. Each domain has one file, `<domain>_service.go` (section 3), holding the service with its
+methods in registry order and then, for each request, its input and its builder. A file's imports are one block: the
+standard library's packages in byte order, a blank line, then the runtime as `<module>/runtime` (section 1).
 
 **The Rust replay.** `tests/conformance/` is one test target. `table.rs` is generated. It has one function for each
 domain, named for the domain's module, which calls the method a case names with the case's arguments, each read by
@@ -673,6 +771,52 @@ reaches, and the frozen fixture. The stress surface has no PHP client, so nothin
 is formatted, linted and compiled, and its replay tests are not run. The golden test, its regeneration command
 (`composer polyglot:rust-golden`) and the proof take their files from one place, so the bytes that are compared are
 the bytes that are compiled. The golden test never writes.
+
+**No formatter runs on the Go files.** The emitter writes each file the way `gofmt` leaves it, the columns of a block of
+constants included, and `gofmt -l` printing nothing on every Go the client builds on is part of the proof. `gofmt` does
+not break a line, so the Go emitter has no refusal for layout: no name is too long for it.
+
+**Generated Go docs.** A method carries the operation's description, then `Sends VERB /path.`, then one
+`Fixes Name to value.` for each argument it binds, where `Name` is the argument's Go name. An input's field carries the
+argument's description, or `Keyed by facet: a, b.` for a family that has none, and then `Sent as value when unset.`
+where an unset field sends something. A record and its fields carry the component's descriptions. An enum and its block
+of constants each carry a fixed line, and a constant carries none. A service, an input, a builder and the client carry a
+fixed line that says what they are. The lines the emitter adds are plain text with no code marks. A Go doc comment is
+not Markdown, and `gofmt` rewrites one it reads another way than it was written, so the emitter writes a description in
+the form `gofmt` would have given it:
+
+- White space is single spaces and line ends, and no line is indented, so nothing is a code block or a list. A byte that
+  is not UTF-8 is written `?`.
+- A doubled backtick or a doubled apostrophe is written as the curly quote `gofmt` makes of it. Every pair is, a run of
+  three backticks included.
+- Link definitions (`[text]: url`) go last, the ones the text uses before the ones it does not. A text that holds
+  nothing but link definitions is not written.
+- A line that begins `# ` is a heading and is kept. A paragraph of one line between two others that `gofmt` would take
+  for a heading of the old kind (a capital first, a letter or a digit last, and no punctuation but a possessive `'s` and
+  a full stop inside a word) is written `# …`, which is what `gofmt` makes of it.
+- A line that begins `+build` or `go:build` gets a backslash in front, because `go vet` reads it as a build constraint
+  in the wrong place.
+- A description's line keeps its own length.
+
+`gofmt` decides what a heading of the old kind is with the Unicode tables of the Go that runs it, and the emitter with
+PHP's, so the two can part on a letter one of them does not know yet.
+
+**The Go proof.** `composer polyglot:go-client -- <module dir>` copies the module, replaces `api/` and `MANIFEST.json`
+in the copy with the emitter's files exactly as written, and runs `gofmt -l .`, which has to print nothing, then
+`go build ./...`, `go vet ./...` and `go test -count=1 ./...`. It runs all four on two Go versions, each with its own
+`gofmt`: the one on the PATH, and the last release of the line `go.mod` names as the module's minimum (go1.22.12), which
+the `go` command fetches once and keeps. It runs over the same three surfaces as the Rust proof. Compiling the stress
+surface says nothing about what its branches send, so behaviour tests kept beside the emitter's tests
+(`tests/Codegen/Polyglot/Go/behaviour/stress_test.go`) call its client through the runtime's recorder, and `go test` has
+to pass one test for each test that file holds. Controls show the checks can fail, on each Go: a generated line indented
+one column too far has to be listed by `gofmt -l`, a struct with one JSON key on two fields added to `api/client.go` has
+to fail `go vet`, a name nothing declares has to fail the build, and one default the stress client sends, changed, has
+to fail the behaviour tests. Every command runs with the module proxy off, because the module depends on nothing but the
+standard library. Without `go`, or without the minimum Go, it exits 2 naming the install, and it never writes to
+`<module dir>`. `go vet`'s checks change with the toolchain, as Clippy's do, so they are asserted on the two versions
+the proof runs on, which the proof prints, and on no other. The golden test, its regeneration command
+(`composer polyglot:go-golden`, which writes only with `--write`) and the proof take their files from one place, so the
+bytes that are compared are the bytes that are compiled. The golden test never writes.
 
 ## 9. A wire conformance case
 
@@ -897,3 +1041,42 @@ host's own spec, registry or options can reach `moduleName`, `accessorName`, `re
 `argumentHasNoHelper`, `bindValue`, `denyGlob`, `crateName` and `layout`. A domain named `Types` is a `moduleName`, a
 query argument whose declared default is not a value of its type is an `argumentHasNoHelper`, and a `crate` option of
 `async` is a `crateName`.
+
+### The Go emitter
+
+The Go emitter stops for what the surface describes and Go, `go vet`, the runtime's helpers or the one `api` package
+cannot carry. It throws an `Unemittable` of its own with the same message, `[where] detail (reason)`, where `where`
+names what was being written: an operation (`VERB /path`), a method (`Domain.method`), a record or one of its fields
+(`type X`, `type X.field`), an enum, a service, the surface's list of refusals, or the `deny` or the `module` option.
+The reason is a case of the backed enum `Go\UnemittableReason`. The list is closed: contract version 1 has these 17,
+each has a constructed case in `tests/Codegen/Polyglot/Go/GoClientRefusalTest.php`, and adding or removing one is a
+change to this document. None occurs on the fixture, which the emitter proves by writing it. A surface with a case is
+never written in part.
+
+| Reason | Stops for |
+| --- | --- |
+| `contractVersion` | The surface was resolved for a contract version this emitter does not write. |
+| `emptyService` | A domain with no method. |
+| `nameTwice` | Two items of one scope that Go would give one name (section 3). The package is one scope for every type, constant and function. |
+| `reservedName` | Anything in the package named `Client` or `NewClient`, a domain whose field on the client would be `Do`, or a method `go vet` holds to the signature of a standard interface, such as `MarshalJSON`. |
+| `emptyName` | A name with no ASCII letter or digit to make an identifier from. |
+| `unknownType` | A record or an enum that is referred to and that the surface does not declare. A resolved surface has none. |
+| `typeHasNoGoForm` | `bytes` anywhere, a `file` that is not the one file of an upload, a list, map or optional that does not say what it holds, or a method that returns a record and names none. |
+| `fieldKey` | A field of a record whose wire key the Go versions the client builds on do not read the same way from a struct tag (section 5). |
+| `argumentHasNoHelper` | An argument whose type, or whose unset value, no runtime helper sends from where the argument travels; and a body whose members and arguments do not account for each other. |
+| `bindValue` | A bound constant that is not a value of its argument's type, not a declared case of its enum or not a value Go has a constant for (section 3), or a bind that names no argument. |
+| `refusalsDisagree` | Two methods of one request that declare different refusals. |
+| `refusalStatus` | A refusal declared for something other than an HTTP status from 100 to 599. |
+| `verb` | A request with an HTTP method other than `GET`, `POST`, `PUT`, `PATCH` and `DELETE`. |
+| `emptyJsonBody` | A JSON body with no member to send. |
+| `enumCases` | An enum with no case, with a case that is not a value of its backing type, with a string case that is not UTF-8, or backed by neither a string nor an int. |
+| `denyGlob` | A `deny` option that is not a list of non-empty strings, or a glob that matches a file other than one domain's own. |
+| `modulePath` | A `module` option that is not a module path of the shape section 1 gives. |
+
+The Go emitter also writes any surface it is given, and the same three never occur on a surface the resolver returns,
+for the reasons given above: `contractVersion`, `unknownType` and `refusalsDisagree`. The resolver has no rule for what
+is Go's alone, so a host's own spec, registry or options can reach `nameTwice`, `reservedName`, `typeHasNoGoForm`,
+`fieldKey`, `argumentHasNoHelper`, `bindValue`, `denyGlob` and `modulePath`. A component whose short name is `Client` is
+a `reservedName`, a record named `TagsService` beside a domain named `Tags` is a `nameTwice`, a component with a
+property named `café` is a `fieldKey`, and a `module` option of `github.com/splicewire/go-connector/v1` is a
+`modulePath`.
