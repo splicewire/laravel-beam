@@ -22,6 +22,8 @@ class BeamClientSurgeonConfig extends Data
         public BeamClientSurgeonSdkHookMigrationConfig $sdk_hook_migration,
         #[Title('SDK package mounts'), Description('Package path segments whose next segment names the endpoint family in the SDK.'), ConfigKey, ArrayItems('string')]
         public array $sdk_package_mounts,
+        #[Title('SDK source host'), Description('True only at the host the SDK is generated from: the endpoint-drift audit compares the SDK\'s literals with this host\'s routes only then.'), ConfigKey(env: 'BEAM_CLIENT_SDK_SOURCE_HOST')]
+        public bool $sdk_source_host,
         #[Title('SDK package'), Description('The composer package of the generated PHP SDK the SDK audits scan.'), ConfigKey(env: 'BEAM_CLIENT_SDK_PACKAGE')]
         public string $sdk_package,
         #[Title('SDK namespace'), Description('The PHP namespace of that SDK\'s request classes.'), ConfigKey(env: 'BEAM_CLIENT_SDK_NAMESPACE')]
