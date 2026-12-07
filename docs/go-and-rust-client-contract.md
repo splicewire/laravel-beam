@@ -814,10 +814,11 @@ over another), and `argumentNameTwice` for two body members (one value sent for 
 The resolver stops for what the surface cannot describe. The Rust emitter stops for what the surface describes and
 Rust, the runtime's helpers or the measured layouts cannot carry. It throws an `Unemittable` whose message is
 `[where] detail (reason)`, where `where` names what was being written: an operation (`VERB /path`), a method
-(`Domain.method`), a record, an enum, a service or the `deny` option. The reason is a case of the backed enum
-`Rust\UnemittableReason`. The list is closed: contract version 1 has these 18, each has a constructed case in
-`tests/Codegen/Polyglot/Rust/RustClientRefusalTest.php`, and adding or removing one is a change to this document.
-None occurs on the fixture, which the emitter proves by writing it. A surface with a case is never written in part.
+(`Domain.method`), a record, an enum, a service, or the `deny` or the `crate` option. The reason is a case of the
+backed enum `Rust\UnemittableReason`. The list is closed: contract version 1 has these 19, each has a constructed
+case in `tests/Codegen/Polyglot/Rust/RustClientRefusalTest.php`, and adding or removing one is a change to this
+document. None occurs on the fixture, which the emitter proves by writing it. A surface with a case is never written
+in part.
 
 | Reason | Stops for |
 | --- | --- |
@@ -838,6 +839,7 @@ None occurs on the fixture, which the emitter proves by writing it. A surface wi
 | `emptyJsonBody` | A JSON body with no member to send. |
 | `enumCases` | An enum with no case, with a case that is not a value of its backing type, or backed by neither a string nor an int. |
 | `denyGlob` | A `deny` option that is not a list of non-empty strings, or a glob that matches a file other than one domain's own module. |
+| `crateName` | A `crate` option that is not a package name (words of lower-case ASCII letters and digits joined by `-` or `_`, beginning with a letter, at most 64 characters), or whose library name is a word Rust keeps for itself. |
 | `layout` | A line `rustfmt` would break in a way the emitter has not measured. |
 
 The emitter writes any surface it is given, so it checks for itself what the resolver has usually refused already.
@@ -845,5 +847,6 @@ Three of these a surface the resolver returns never has: `contractVersion` (the 
 `unknownType` (the resolver stops first, with `danglingReference`) and `refusalsDisagree` (the resolver gives every
 method of an operation the operation's refusals, section 6). The resolver has no rule for what is Rust's alone, so a
 host's own spec, registry or options can reach `moduleName`, `accessorName`, `reservedName`, `typeHasNoRustForm`,
-`argumentHasNoHelper`, `bindValue`, `denyGlob` and `layout`. A domain named `Types` is a `moduleName`, and a query
-argument whose declared default is not a value of its type is an `argumentHasNoHelper`.
+`argumentHasNoHelper`, `bindValue`, `denyGlob`, `crateName` and `layout`. A domain named `Types` is a `moduleName`, a
+query argument whose declared default is not a value of its type is an `argumentHasNoHelper`, and a `crate` option of
+`async` is a `crateName`.
