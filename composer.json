@@ -131,7 +131,8 @@
         "lang:plural-fixture": "@php tests/regenerate-plural-fixture.php",
         "polyglot:rust-client": "@php tests/prove-rust-client.php",
         "polyglot:rust-golden": "@php tests/regenerate-rust-golden.php",
-        "polyglot:rust-layout": "@php tests/prove-rust-layout.php"
+        "polyglot:rust-layout": "@php tests/prove-rust-layout.php",
+        "polyglot:wire-corpus": "@php tests/record-wire-corpus.php"
     },
     "repositories": [
         {

@@ -1,0 +1,207 @@
+{
+    "contract": 1,
+    "domain": "Uploads",
+    "cases": [
+        {
+            "id": "Uploads.createUpload.minimal",
+            "request": "POST /uploads",
+            "method": "createUpload",
+            "auth": "bearer",
+            "arguments": {
+                "file": {
+                    "filename": "file-1.txt",
+                    "content": "file-1-contents"
+                },
+                "tags": [
+                    "tags-1",
+                    "tags-2"
+                ],
+                "public": false
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/uploads",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "multipart/form-data"
+                },
+                "body": {
+                    "kind": "multipart",
+                    "parts": [
+                        {
+                            "name": "file",
+                            "filename": "file-1.txt",
+                            "content": "file-1-contents"
+                        },
+                        {
+                            "name": "tags",
+                            "content": "tags-1"
+                        },
+                        {
+                            "name": "tags",
+                            "content": "tags-2"
+                        },
+                        {
+                            "name": "public",
+                            "content": "0"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "id": "Uploads.createUpload.full",
+            "request": "POST /uploads",
+            "method": "createUpload",
+            "auth": "bearer",
+            "arguments": {
+                "file": {
+                    "filename": "file-1.txt",
+                    "content": "file-1-contents"
+                },
+                "title": "title-1",
+                "tags": [
+                    "tags-1",
+                    "tags-2"
+                ],
+                "public": false
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/uploads",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "multipart/form-data"
+                },
+                "body": {
+                    "kind": "multipart",
+                    "parts": [
+                        {
+                            "name": "file",
+                            "filename": "file-1.txt",
+                            "content": "file-1-contents"
+                        },
+                        {
+                            "name": "title",
+                            "content": "title-1"
+                        },
+                        {
+                            "name": "tags",
+                            "content": "tags-1"
+                        },
+                        {
+                            "name": "tags",
+                            "content": "tags-2"
+                        },
+                        {
+                            "name": "public",
+                            "content": "0"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "id": "Uploads.createUpload.guest",
+            "request": "POST /uploads",
+            "method": "createUpload",
+            "auth": "guest",
+            "arguments": {
+                "file": {
+                    "filename": "file-1.txt",
+                    "content": "file-1-contents"
+                },
+                "tags": [
+                    "tags-1",
+                    "tags-2"
+                ],
+                "public": false
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/uploads",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "content-type": "multipart/form-data",
+                    "x-guest-token": "corpus-guest-token"
+                },
+                "body": {
+                    "kind": "multipart",
+                    "parts": [
+                        {
+                            "name": "file",
+                            "filename": "file-1.txt",
+                            "content": "file-1-contents"
+                        },
+                        {
+                            "name": "tags",
+                            "content": "tags-1"
+                        },
+                        {
+                            "name": "tags",
+                            "content": "tags-2"
+                        },
+                        {
+                            "name": "public",
+                            "content": "0"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "id": "Uploads.createUpload.anonymous",
+            "request": "POST /uploads",
+            "method": "createUpload",
+            "auth": "none",
+            "arguments": {
+                "file": {
+                    "filename": "file-1.txt",
+                    "content": "file-1-contents"
+                },
+                "tags": [
+                    "tags-1",
+                    "tags-2"
+                ],
+                "public": false
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/uploads",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "content-type": "multipart/form-data"
+                },
+                "body": {
+                    "kind": "multipart",
+                    "parts": [
+                        {
+                            "name": "file",
+                            "filename": "file-1.txt",
+                            "content": "file-1-contents"
+                        },
+                        {
+                            "name": "tags",
+                            "content": "tags-1"
+                        },
+                        {
+                            "name": "tags",
+                            "content": "tags-2"
+                        },
+                        {
+                            "name": "public",
+                            "content": "0"
+                        }
+                    ]
+                }
+            }
+        }
+    ],
+    "uncased": []
+}

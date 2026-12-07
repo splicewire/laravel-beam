@@ -1,0 +1,579 @@
+{
+    "contract": 1,
+    "domain": "Things",
+    "cases": [
+        {
+            "id": "Things.list.minimal",
+            "request": "GET /things",
+            "method": "list",
+            "auth": "bearer",
+            "arguments": {},
+            "expect": {
+                "method": "GET",
+                "path": "/things",
+                "query": [
+                    [
+                        "page",
+                        "1"
+                    ]
+                ],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token"
+                },
+                "body": {
+                    "kind": "none"
+                }
+            }
+        },
+        {
+            "id": "Things.list.full",
+            "request": "GET /things",
+            "method": "list",
+            "auth": "bearer",
+            "arguments": {
+                "q": "q-1",
+                "page": 14,
+                "perPage": 71,
+                "archived": true,
+                "filter": {
+                    "kind": "kind-1",
+                    "name": "name-1"
+                }
+            },
+            "expect": {
+                "method": "GET",
+                "path": "/things",
+                "query": [
+                    [
+                        "q",
+                        "q-1"
+                    ],
+                    [
+                        "page",
+                        "14"
+                    ],
+                    [
+                        "perPage",
+                        "71"
+                    ],
+                    [
+                        "archived",
+                        "1"
+                    ],
+                    [
+                        "filter[kind]",
+                        "kind-1"
+                    ],
+                    [
+                        "filter[name]",
+                        "name-1"
+                    ]
+                ],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token"
+                },
+                "body": {
+                    "kind": "none"
+                }
+            }
+        },
+        {
+            "id": "Things.list.guest",
+            "request": "GET /things",
+            "method": "list",
+            "auth": "guest",
+            "arguments": {},
+            "expect": {
+                "method": "GET",
+                "path": "/things",
+                "query": [
+                    [
+                        "page",
+                        "1"
+                    ]
+                ],
+                "headers": {
+                    "accept": "application/json",
+                    "x-guest-token": "corpus-guest-token"
+                },
+                "body": {
+                    "kind": "none"
+                }
+            }
+        },
+        {
+            "id": "Things.list.anonymous",
+            "request": "GET /things",
+            "method": "list",
+            "auth": "none",
+            "arguments": {},
+            "expect": {
+                "method": "GET",
+                "path": "/things",
+                "query": [
+                    [
+                        "page",
+                        "1"
+                    ]
+                ],
+                "headers": {
+                    "accept": "application/json"
+                },
+                "body": {
+                    "kind": "none"
+                }
+            }
+        },
+        {
+            "id": "Things.get.minimal",
+            "request": "GET /things/{id}",
+            "method": "get",
+            "auth": "bearer",
+            "arguments": {
+                "thingId": "thing-id-1"
+            },
+            "expect": {
+                "method": "GET",
+                "path": "/things/thing-id-1",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token"
+                },
+                "body": {
+                    "kind": "none"
+                }
+            }
+        },
+        {
+            "id": "Things.create.minimal",
+            "request": "POST /things",
+            "method": "create",
+            "auth": "bearer",
+            "arguments": {
+                "name": "name-1",
+                "tags": [
+                    "tags-1",
+                    "tags-2"
+                ]
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/things",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": {
+                        "name": "name-1",
+                        "note": null,
+                        "tags": [
+                            "tags-1",
+                            "tags-2"
+                        ],
+                        "weight": null
+                    }
+                }
+            }
+        },
+        {
+            "id": "Things.create.full",
+            "request": "POST /things",
+            "method": "create",
+            "auth": "bearer",
+            "arguments": {
+                "name": "name-1",
+                "note": "note-1",
+                "tags": [
+                    "tags-1",
+                    "tags-2"
+                ],
+                "weight": 57
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/things",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": {
+                        "name": "name-1",
+                        "note": "note-1",
+                        "tags": [
+                            "tags-1",
+                            "tags-2"
+                        ],
+                        "weight": 57
+                    }
+                }
+            }
+        },
+        {
+            "id": "Things.update.minimal",
+            "request": "POST /things/{id}",
+            "method": "update",
+            "auth": "bearer",
+            "arguments": {
+                "id": "id-1"
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/things/id-1",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": {
+                        "id": "id-1",
+                        "name": null
+                    }
+                }
+            }
+        },
+        {
+            "id": "Things.update.full",
+            "request": "POST /things/{id}",
+            "method": "update",
+            "auth": "bearer",
+            "arguments": {
+                "id": "id-1",
+                "name": "name-1"
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/things/id-1",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": {
+                        "id": "id-1",
+                        "name": "name-1"
+                    }
+                }
+            }
+        },
+        {
+            "id": "Things.replace.minimal",
+            "request": "PUT /things/{id}/note",
+            "method": "replace",
+            "auth": "bearer",
+            "arguments": {
+                "id": "id-1",
+                "name": "name-1"
+            },
+            "expect": {
+                "method": "PUT",
+                "path": "/things/id-1/note",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": {
+                        "name": "name-1",
+                        "note": null
+                    }
+                }
+            }
+        },
+        {
+            "id": "Things.replace.full",
+            "request": "PUT /things/{id}/note",
+            "method": "replace",
+            "auth": "bearer",
+            "arguments": {
+                "id": "id-1",
+                "name": "name-1",
+                "note": "note-1"
+            },
+            "expect": {
+                "method": "PUT",
+                "path": "/things/id-1/note",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": {
+                        "name": "name-1",
+                        "note": "note-1"
+                    }
+                }
+            }
+        },
+        {
+            "id": "Things.publish.minimal",
+            "request": "POST /things/{id}/publish",
+            "method": "publish",
+            "auth": "bearer",
+            "arguments": {
+                "thing": "thing-1"
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/things/thing-1/publish",
+                "query": [
+                    [
+                        "async",
+                        "1"
+                    ]
+                ],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": {
+                        "mode": null
+                    }
+                }
+            }
+        },
+        {
+            "id": "Things.publish.full",
+            "request": "POST /things/{id}/publish",
+            "method": "publish",
+            "auth": "bearer",
+            "arguments": {
+                "thing": "thing-1",
+                "mode": "mode-1"
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/things/thing-1/publish",
+                "query": [
+                    [
+                        "async",
+                        "1"
+                    ]
+                ],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": {
+                        "mode": "mode-1"
+                    }
+                }
+            }
+        },
+        {
+            "id": "Things.publishNow.minimal",
+            "request": "POST /things/{id}/publish",
+            "method": "publishNow",
+            "auth": "bearer",
+            "arguments": {
+                "thing": "thing-1"
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/things/thing-1/publish",
+                "query": [
+                    [
+                        "async",
+                        "0"
+                    ]
+                ],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": {
+                        "mode": null
+                    }
+                }
+            }
+        },
+        {
+            "id": "Things.publishNow.full",
+            "request": "POST /things/{id}/publish",
+            "method": "publishNow",
+            "auth": "bearer",
+            "arguments": {
+                "thing": "thing-1",
+                "mode": "mode-1"
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/things/thing-1/publish",
+                "query": [
+                    [
+                        "async",
+                        "0"
+                    ]
+                ],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": {
+                        "mode": "mode-1"
+                    }
+                }
+            }
+        },
+        {
+            "id": "Things.import.minimal",
+            "request": "POST /things/{id}/import",
+            "method": "import",
+            "auth": "bearer",
+            "arguments": {
+                "id": "id-1"
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/things/id-1/import",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": []
+                }
+            }
+        },
+        {
+            "id": "Things.import.full",
+            "request": "POST /things/{id}/import",
+            "method": "import",
+            "auth": "bearer",
+            "arguments": {
+                "id": "id-1",
+                "payload": {
+                    "payload": "payload-1"
+                }
+            },
+            "expect": {
+                "method": "POST",
+                "path": "/things/id-1/import",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token",
+                    "content-type": "application/json"
+                },
+                "body": {
+                    "kind": "json",
+                    "json": {
+                        "payload": "payload-1"
+                    }
+                }
+            }
+        },
+        {
+            "id": "Things.exportUrl.minimal",
+            "request": "GET /things/{id}/export",
+            "method": "exportUrl",
+            "auth": "bearer",
+            "arguments": {
+                "id": "id-1"
+            },
+            "expect": {
+                "method": "GET",
+                "path": "/things/id-1/export",
+                "query": [
+                    [
+                        "format",
+                        "html"
+                    ]
+                ],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token"
+                },
+                "body": {
+                    "kind": "none"
+                }
+            }
+        },
+        {
+            "id": "Things.exportUrl.full",
+            "request": "GET /things/{id}/export",
+            "method": "exportUrl",
+            "auth": "bearer",
+            "arguments": {
+                "id": "id-1",
+                "format": "format-1"
+            },
+            "expect": {
+                "method": "GET",
+                "path": "/things/id-1/export",
+                "query": [
+                    [
+                        "format",
+                        "format-1"
+                    ]
+                ],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token"
+                },
+                "body": {
+                    "kind": "none"
+                }
+            }
+        },
+        {
+            "id": "Things.deleteThing.minimal",
+            "request": "DELETE /things/{id}",
+            "method": "deleteThing",
+            "auth": "bearer",
+            "arguments": {
+                "id": "id-1"
+            },
+            "expect": {
+                "method": "DELETE",
+                "path": "/things/id-1",
+                "query": [],
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer corpus-token"
+                },
+                "body": {
+                    "kind": "none"
+                }
+            }
+        }
+    ],
+    "uncased": []
+}
