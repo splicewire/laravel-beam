@@ -5,6 +5,7 @@ namespace Splicewire\Beam\Tests\Codegen\Polyglot\Go;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Splicewire\Beam\Codegen\Polyglot\Go\GoClientGenerator;
+use Splicewire\Beam\Codegen\Polyglot\Go\TableWriter;
 use Splicewire\Beam\Codegen\Polyglot\SurfaceResolver;
 use Splicewire\Beam\Tests\Codegen\Polyglot\FlagshipSdkFixture;
 
@@ -70,11 +71,13 @@ final class GoClientGoldenTest extends TestCase
             if (str_ends_with($path, '.go')) {
                 // The blank line keeps the header from being read as the package's doc comment.
                 $this->assertStringStartsWith(GoClientGenerator::HEADER."\n\n", $bytes, $path);
-                $this->assertSame(1, preg_match_all('/^package api$/m', $bytes), $path);
+                // The client is the package `api`. The one generated file outside it is the table of the replay.
+                $package = $path === TableWriter::PATH ? 'conformance' : 'api';
+                $this->assertSame([$package], self::packages($bytes), $path);
+                $this->assertSame($package, dirname($path), $path);
 
                 // Go is indented with tabs, and `gofmt` holds it to that. A tab is never inside a line.
                 $this->assertDoesNotMatchRegularExpression('/[^\t\n]\t/', $bytes, $path);
-                $this->assertStringStartsWith('api/', $path);
             } else {
                 $this->assertStringNotContainsString("\t", $bytes, $path);
             }
@@ -89,8 +92,9 @@ final class GoClientGoldenTest extends TestCase
         $manifest = json_decode(GoClientModels::files('flagship')['MANIFEST.json'], true, 8, JSON_THROW_ON_ERROR);
 
         $this->assertSame($surface->counts(), $manifest['counts']);
-        // A file for each service, with `client.go`, `enums.go` and `types.go`.
-        $this->assertCount($manifest['counts']['services'] + 3, $manifest['files']);
+        // A file for each service, with `client.go`, `enums.go`, `types.go` and the table of the replay.
+        $this->assertCount($manifest['counts']['services'] + 4, $manifest['files']);
+        $this->assertContains(TableWriter::PATH, $manifest['files']);
     }
 
     public function test_the_generator_and_a_resolved_surface_write_the_same_files(): void
@@ -104,7 +108,11 @@ final class GoClientGoldenTest extends TestCase
         );
     }
 
-    public function test_the_module_option_is_the_import_path_of_the_runtime(): void
+    /**
+     * The client imports the runtime and the table imports the client, each by the module's path. Nothing else of a
+     * generated file changes with the module.
+     */
+    public function test_the_module_option_is_the_import_path_of_the_runtime_and_of_the_client(): void
     {
         $surface = StressSurface::surface();
         $default = (new GoClientGenerator)->emit($surface);
@@ -113,12 +121,21 @@ final class GoClientGoldenTest extends TestCase
         $this->assertSame(array_keys($default), array_keys($moved));
         $this->assertStringContainsString("\t\"".GoClientGenerator::MODULE."/runtime\"\n", $default['api/client.go']);
         $this->assertStringContainsString("\t\"example.test/acme/splicewire/v2/runtime\"\n", $moved['api/client.go']);
+        $this->assertStringContainsString("\nimport \"".GoClientGenerator::MODULE."/api\"\n", $default[TableWriter::PATH]);
+        $this->assertStringContainsString("\nimport \"example.test/acme/splicewire/v2/api\"\n", $moved[TableWriter::PATH]);
 
         foreach ($default as $path => $bytes) {
+            $import = $path === TableWriter::PATH ? 'api' : 'runtime';
+
             $this->assertSame(
                 $bytes,
-                str_replace('"example.test/acme/splicewire/v2/runtime"', '"'.GoClientGenerator::MODULE.'/runtime"', $moved[$path]),
+                str_replace('"example.test/acme/splicewire/v2/'.$import.'"', '"'.GoClientGenerator::MODULE.'/'.$import.'"', $moved[$path]),
                 $path,
+            );
+            $this->assertSame(
+                $bytes === $moved[$path] ? 0 : 1,
+                substr_count($moved[$path], 'example.test/acme/splicewire/v2'),
+                "{$path} names the module in the one import it has from it, and nowhere else",
             );
         }
     }
@@ -133,6 +150,8 @@ final class GoClientGoldenTest extends TestCase
         $this->assertStringContainsString('OAuth2Clients', $all['api/client.go']);
         $this->assertStringNotContainsString('OAuth2Clients', $denied['api/client.go']);
         $this->assertStringNotContainsString('o_auth2_clients', $denied['MANIFEST.json']);
+        $this->assertStringContainsString('"OAuth2Clients": func(c *call) {', $all[TableWriter::PATH]);
+        $this->assertStringNotContainsString('OAuth2Clients', $denied[TableWriter::PATH]);
 
         foreach (['api/enums.go', 'api/types.go', 'api/nodes_service.go', 'api/select_service.go', 'api/api_keys_service.go'] as $path) {
             $this->assertSame($all[$path], $denied[$path], $path);
@@ -143,5 +162,15 @@ final class GoClientGoldenTest extends TestCase
             json_decode($all['MANIFEST.json'], true, 8, JSON_THROW_ON_ERROR)['counts'],
             json_decode($denied['MANIFEST.json'], true, 8, JSON_THROW_ON_ERROR)['counts'],
         );
+    }
+
+    /**
+     * @return list<string> the name in each package clause of a file
+     */
+    private static function packages(string $bytes): array
+    {
+        preg_match_all('/^package (\S+)$/m', $bytes, $clauses);
+
+        return $clauses[1];
     }
 }

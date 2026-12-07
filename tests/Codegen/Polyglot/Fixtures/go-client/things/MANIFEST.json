@@ -16,6 +16,7 @@
         "api/enums.go",
         "api/things_service.go",
         "api/types.go",
-        "api/uploads_service.go"
+        "api/uploads_service.go",
+        "conformance/table_test.go"
     ]
 }

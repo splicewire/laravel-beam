@@ -1,5 +1,5 @@
 {
-    "MANIFEST.json": "9f2772b6fb1c2c10bcf8efdda75db629916d2af409baa7bd2843d9a05b87bd53",
+    "MANIFEST.json": "0314c23a4cca8a317d924e79060a4f062fb197c34f4b6ef3a7d8cdf70a7ee5f1",
     "api/assessments_service.go": "6739d8bec9365a02510874562c253d5bc46c098cab6bf554f9a819a92fcc8275",
     "api/auth_service.go": "c27b317f9be37650f949a50f5682667ebf0ad810023af9d9d217c8bf810ff634",
     "api/client.go": "5557499a747d32ef1752bc21e7521c49d71fbf2648ef818d8acbda6f16e45510",
@@ -26,5 +26,6 @@
     "api/tags_service.go": "670cda5328e184cc0f60b747a6cf23d0a158fd826f98d05a91a608fbb1a20b22",
     "api/tenant_broker_service.go": "1f3ce979a0848fca54daad24da181395aad11a66a1d8c6f65d2c950f03b33e80",
     "api/thread_service.go": "3dabee324fbc85cb3e03a667cf8bbd3b2329407b44ea02464c9a015d3e48c7d5",
-    "api/types.go": "d2e4d33fdab7c8f9bc43d49ccdf08a552900c30a0e93163bbeb3032bf28e220b"
+    "api/types.go": "d2e4d33fdab7c8f9bc43d49ccdf08a552900c30a0e93163bbeb3032bf28e220b",
+    "conformance/table_test.go": "4eb83d9f990a4799882481335dfccb79a1be8c154200a5810743ea14b73e6f2e"
 }

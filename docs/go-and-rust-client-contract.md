@@ -83,14 +83,16 @@ would change nothing. The option is never given to the PHP generator. The parity
 and does not compare a name or a return it overrides.
 
 **The `deny` option.** A glob is matched against a generated path, written from the repository root. In Rust a glob that
-matches `src/api/<module>.rs` leaves that domain out whole: its file, its `pub mod` line and its accessor on the client.
-In Go a glob that matches `api/<domain>_service.go` leaves that domain out whole: its file, its field on the client and
-its line of `NewClient`. Records and enums are not filtered, so a type only that domain reaches is still written. A glob
-that matches `MANIFEST.json`, `src/api/mod.rs`, `src/api/types.rs` or `src/api/enums.rs` (in Go `MANIFEST.json`,
-`api/client.go`, `api/types.go` or `api/enums.go`) stops generation, because every other generated file is written
-against those four, and so does an entry that is not a non-empty string (`denyGlob`, section 12). The Go emitter checks
-a domain's name and that it has a method before it applies `deny`, so a domain a glob leaves out can still stop
-generation for either. The manifest's file list follows `deny`. Its counts do not: they are the surface's.
+matches `src/api/<module>.rs` leaves that domain out whole: its file, its `pub mod` line, its accessor on the client and
+its function and test in the replay's table (section 8). In Go a glob that matches `api/<domain>_service.go` leaves that
+domain out whole: its file, its field on the client, its line of `NewClient` and its entry in the replay's table.
+Records and enums are not filtered, so a type only that domain reaches is still written. A glob that matches
+`MANIFEST.json`, `src/api/mod.rs`, `src/api/types.rs`, `src/api/enums.rs` or `tests/conformance/table.rs` (in Go
+`MANIFEST.json`, `api/client.go`, `api/types.go`, `api/enums.go` or `conformance/table_test.go`) stops generation: every
+other generated file is written against the first four, and the table is the one file that calls every service. So does
+an entry that is not a non-empty string (`denyGlob`, section 12). The Go emitter checks a domain's name and that it has
+a method before it applies `deny`, so a domain a glob leaves out can still stop generation for either. The manifest's
+file list follows `deny`. Its counts do not: they are the surface's.
 
 **The `module` option.** A generated Go file that calls the runtime imports it as `<module>/runtime`. The option is
 written nowhere else: the emitter does not write `go.mod`, whose `module` line has to say the same. The option has to
@@ -660,14 +662,14 @@ splicewire/go-connector                      splicewire/rust-connector
                      types, enums, refusals                          types, enums, refusals
   conformance/                                 conformance/
     cases/        R  <Domain>.json               cases/           R  <Domain>.json
-  example_test.go    hand-written              tests/conformance/
-                                                 table.rs         G  how each method is called
-                                                 main.rs, replay.rs  hand-written
+    table_test.go G  how each method is called tests/conformance/
+    replay_test.go   hand-written                table.rs         G  how each method is called
+  example_test.go    hand-written                main.rs, replay.rs  hand-written
                                                examples/             hand-written
 ```
 
-The Rust replay is built. The Go replay is not: its corpus is the same files at the same path, and its generated
-table and hand-written harness get their names when it is written.
+Both replays read the same files of the corpus at the same path. Each has one generated file, the table, beside a
+harness written by hand.
 
 The Rust repository's `examples/` holds programs written against the services it commits. `live_proof.rs` is the one
 program in that repository that calls a server: it is run by hand against a fresh install and never by a test.
@@ -702,12 +704,13 @@ file named for its module, holding the service with its methods and then, for ea
 builder. A generated file reaches the runtime as `crate::runtime` and its siblings as `super::types` and
 `super::enums`. `src/lib.rs` declares `pub mod api;`.
 
-**The Go files.** Everything generated is one package, `api`. `client.go` carries the package comment and holds
-`Client`, which has one field per domain in registry order; `NewClient(*runtime.Client)`; and `Client.Do`, which sends a
-request a builder returned and gives back the response as it came. `types.go` holds every record and `enums.go` every
-enum with its constants. Each domain has one file, `<domain>_service.go` (section 3), holding the service with its
-methods in registry order and then, for each request, its input and its builder. A file's imports are one block: the
-standard library's packages in byte order, a blank line, then the runtime as `<module>/runtime` (section 1).
+**The Go files.** Everything generated but the replay's table is one package, `api`. `client.go` carries the package
+comment and holds `Client`, which has one field per domain in registry order; `NewClient(*runtime.Client)`; and
+`Client.Do`, which sends a request a builder returned and gives back the response as it came. `types.go` holds every
+record and `enums.go` every enum with its constants. Each domain has one file, `<domain>_service.go` (section 3),
+holding the service with its methods in registry order and then, for each request, its input and its builder. A file's
+imports are one block: the standard library's packages in byte order, a blank line, then the runtime as
+`<module>/runtime` (section 1).
 
 **The Rust replay.** `tests/conformance/` is one test target. `table.rs` is generated. It has one function for each
 domain, named for the domain's module, which calls the method a case names with the case's arguments, each read by
@@ -717,6 +720,26 @@ optional one is passed as `None`, and a required one as the value the method bin
 outside the crate, so it names the library by the `crate` option (section 1). `main.rs` and `replay.rs` are written by
 hand. Reading the corpus, building the client a case's `auth` asks for and comparing what was sent (section 9) are
 there, so a change to the comparison is one change and never a regeneration.
+
+**The Go replay.** `conformance/` is a package of its own, `conformance`, that holds test files and nothing else.
+`table_test.go` is generated and declares one name, `table`. It has one entry for each domain, under the name the corpus
+gives the domain, which calls the method a case names with the case's arguments, each read by its `Arg.name`, and fails
+the case for a method the service does not have. It holds no value of any case, so recording the corpus again changes no
+generated file. A path argument is read as its Go type where the method takes it. A field of the input is read as
+required, as optional or as the request's file. An argument a method binds is not read from a case: a bound path
+argument is not a parameter, a bound optional field is left unset, and a bound required field is set to the value the
+method binds it to, the one value the method takes there. The table imports the generated package as `<module>/api`
+(section 1), and only when an entry names it. `replay_test.go` is written by hand, for the module this repository is.
+Reading the corpus, building the client a case's `auth` asks for and comparing what was sent (section 9) are there. It
+compares the bytes the runtime's `Recorder` kept: the query as the URL carries it, a JSON body decoded, a multipart body
+read part by part. `TestReplay` has one subtest for each file of the corpus and under it one for each case, so a failure
+is named for its case. It fails for a file of a domain the client does not have, for a service with no file, and when
+there is no file at all. Go's `encoding/json` matches a key in any letter case and reads a missing one as a zero value,
+so the harness reads each object of a file itself: a key section 9 does not name, a key in other capitals and a key left
+out each refuse the file. Go has nothing like Rust's struct literal, which does not compile with a field left out, so a
+field the table never set is found two other ways: the harness fails a case that gives an argument the table did not
+read, and the emitter's own test holds that every argument a caller can give is read once. `go build` leaves a test file
+out, so the table is compiled by `go vet` and by `go test`, never by the build.
 
 **No formatter runs on the Rust files.** The emitter lays out every line itself, from rules measured against
 `rustfmt` at the crate's edition (2024) with no `rustfmt.toml`, and marks nothing `#[rustfmt::skip]`. A line it has
@@ -801,18 +824,24 @@ the form `gofmt` would have given it:
 `gofmt` decides what a heading of the old kind is with the Unicode tables of the Go that runs it, and the emitter with
 PHP's, so the two can part on a letter one of them does not know yet.
 
-**The Go proof.** `composer polyglot:go-client -- <module dir>` copies the module, replaces `api/` and `MANIFEST.json`
-in the copy with the emitter's files exactly as written, and runs `gofmt -l .`, which has to print nothing, then
-`go build ./...`, `go vet ./...` and `go test -count=1 ./...`. It runs all four on two Go versions, each with its own
-`gofmt`: the one on the PATH, and the last release of the line `go.mod` names as the module's minimum (go1.22.12), which
-the `go` command fetches once and keeps. It runs over the same three surfaces as the Rust proof. Compiling the stress
-surface says nothing about what its branches send, so behaviour tests kept beside the emitter's tests
-(`tests/Codegen/Polyglot/Go/behaviour/stress_test.go`) call its client through the runtime's recorder, and `go test` has
-to pass one test for each test that file holds. Controls show the checks can fail, on each Go: a generated line indented
-one column too far has to be listed by `gofmt -l`, a struct with one JSON key on two fields added to `api/client.go` has
-to fail `go vet`, a name nothing declares has to fail the build, and one default the stress client sends, changed, has
-to fail the behaviour tests. Every command runs with the module proxy off, because the module depends on nothing but the
-standard library. Without `go`, or without the minimum Go, it exits 2 naming the install, and it never writes to
+**The Go proof.** `composer polyglot:go-client -- <module dir>` copies the module, replaces `api/`, the replay's table
+and `MANIFEST.json` in the copy with the emitter's files exactly as written, and runs `gofmt -l .`, which has to print
+nothing, then `go build ./...`, `go vet ./...` and `go test -count=1 ./...`. It runs all four on two Go versions, each
+with its own `gofmt`: the one on the PATH, and the last release of the line `go.mod` names as the module's minimum
+(go1.22.12), which the `go` command fetches once and keeps. It runs over the same three surfaces as the Rust proof.
+Compiling the stress surface says nothing about what its branches send, so behaviour tests kept beside the emitter's
+tests (`tests/Codegen/Polyglot/Go/behaviour/stress_test.go`) call its client through the runtime's recorder, and
+`go test` has to pass one test for each test that file holds. Controls show the checks can fail, on each Go: a generated
+line indented one column too far has to be listed by `gofmt -l`, a struct with one JSON key on two fields added to
+`api/client.go` has to fail `go vet`, a name nothing declares has to fail the build, the same name added to the table
+has to fail `go vet` there, and one default the stress client sends, changed, has to fail the behaviour tests. For a
+model that has a corpus it puts the corpus in the copy's `conformance/cases/`, and `go test -v ./conformance/` has to
+pass one subtest for each file of the corpus and one for each case it holds. With a corpus, a path changed in one
+recorded case and a query argument renamed in one generated service each have to fail the replay on a case. The stress
+surface has no corpus: its table is formatted, vetted and compiled, and its replay is not run. Before anything is built,
+the module's own `conformance/cases/` has to be the corpus this package keeps for the committed model, byte for byte and
+nothing else, or the proof fails. Every command runs with the module proxy off, because the module depends on nothing
+but the standard library. Without `go`, or without the minimum Go, it exits 2 naming the install, and it never writes to
 `<module dir>`. `go vet`'s checks change with the toolchain, as Clippy's do, so they are asserted on the two versions
 the proof runs on, which the proof prints, and on no other. The golden test, its regeneration command
 (`composer polyglot:go-golden`, which writes only with `--write`) and the proof take their files from one place, so the
@@ -911,7 +940,7 @@ A case also fails when:
 A file of the corpus is refused whole when it holds a key this section does not name, another version of the
 contract, another domain's name, or neither a case nor an uncased method. What a call returns is not compared. The
 Rust replay runs with `cargo test`; `cargo test --test conformance -- --show-output` prints how many cases each domain
-replayed.
+replayed. The Go replay runs with `go test`; `go test -v ./conformance/` prints one line for each case.
 
 ## 10. Deliberate differences from the PHP client
 

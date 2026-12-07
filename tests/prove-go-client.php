@@ -5,9 +5,10 @@
  * writes is a package the Go toolchain accepts as it stands, and that it sends and reads what it should.
  *
  * `<module dir>` is a checkout of `splicewire/go-connector`, which holds the hand-written runtime the generated code
- * calls. For each model of GoClientModels (`things`, `stress`, `flagship`) this copies the module to a temporary
- * directory, replaces `api/` and `MANIFEST.json` with the emitter's files exactly as written, and runs, on each Go
- * the client builds on,
+ * calls and the hand-written replay the generated table is compiled beside. For each model of GoClientModels
+ * (`things`, `stress`, `flagship`) this copies the module to a temporary directory, replaces `api/`, `MANIFEST.json`
+ * and `conformance/table_test.go` with the emitter's files exactly as written, and runs, on each Go the client builds
+ * on,
  *
  *     gofmt -l .
  *     go build ./...
@@ -18,6 +19,18 @@
  * command fetches once and keeps. No formatter runs on the files first: `gofmt -l` listing nothing is the proof that
  * the committed bytes can be the emitter's bytes. Each Go formats with its own `gofmt`.
  *
+ * The wire replay (contract section 9) runs for each model that has a corpus (WireCorpusModels: `things` and
+ * `flagship`). The model's frozen corpus is put in the module's `conformance/cases/` in place of the one the module
+ * commits, and `go test -v ./conformance/` has to pass one subtest for each file of the corpus and one for each case
+ * in it: the files and the cases are counted here from the corpus and there by the subtests that passed, and the
+ * counts have to agree. `stress` has no PHP client and so no corpus; its table is formatted, vetted and compiled like
+ * the others, and its replay is skipped by name.
+ *
+ * The module commits the corpus of GoClientModels::COMMITTED, which its own `go test` replays. Before anything is
+ * built, the checkout's `conformance/cases/` has to hold the files of that model's frozen corpus, byte for byte, and
+ * nothing else. A checkout that holds other cases than the ones recorded here fails the proof, whatever is built
+ * after.
+ *
  * `stress` is the model built by hand for the branches no API reaches, and compiling it says nothing about what those
  * branches send. Its behaviour tests (tests/Codegen/Polyglot/Go/behaviour/stress_test.go) are put beside the
  * generated package and call it through a recorder: `go test ./api/` has to pass one test for each test the file
@@ -26,7 +39,11 @@
  * Controls then show the checks can fail, on each Go: one generated line is indented a column too far and `gofmt -l`
  * must list its file (so `gofmt` is not skipping the generated files); a struct with one JSON key on two fields is
  * added to `api/client.go` and `go vet` must refuse it; a name nothing declares is added and `go build` must refuse
- * it; and for `stress` one default the generated code sends is changed and the behaviour tests must fail.
+ * it; a name nothing declares is added to the generated table and `go vet` must refuse it (`go build` leaves a test
+ * file out, so this is what shows the table is compiled); for `stress` one default the generated code sends is changed
+ * and the behaviour tests must fail; and for a model with a corpus one recorded path is changed, and the name of one
+ * query argument is changed in a generated service, and each must fail the replay on a case, with the difference
+ * named.
  *
  * The module's root holds an example written against the services GoClientModels::COMMITTED has, and `go test`
  * compiles it, so it is left out of the copy for any other model.
@@ -37,6 +54,8 @@
  * keeps one model and can be given more than once; `--keep` leaves the temporary modules in place and prints where.
  */
 
+use Splicewire\Beam\Codegen\Polyglot\Go\TableWriter;
+use Splicewire\Beam\Tests\Codegen\Polyglot\Conformance\WireCorpusModels;
 use Splicewire\Beam\Tests\Codegen\Polyglot\Go\GoClientModels;
 
 require __DIR__.'/../vendor/autoload.php';
@@ -81,6 +100,15 @@ if ($module === null || ! is_file($module.'/go.mod') || ! is_dir($module.'/runti
 }
 
 $module = (string) realpath($module);
+
+// Where the replay lives in the module: the generated table, the hand-written harness and the recorded cases.
+$conformance = dirname(TableWriter::PATH);
+$replay = "go test -count=1 -v ./{$conformance}/";
+
+if (! is_file("{$module}/{$conformance}/replay_test.go")) {
+    fwrite(STDERR, "go client: the checkout has no {$conformance}/replay_test.go, which the generated table is compiled beside.\n");
+    exit(2);
+}
 
 if (preg_match('/^go (\d+\.\d+)(?:\.\d+)?$/m', (string) file_get_contents($module.'/go.mod'), $minimum) !== 1 || ! str_starts_with($floor, 'go'.$minimum[1].'.')) {
     fwrite(STDERR, 'go client: go.mod says `go '.($minimum[1] ?? '?')."`, and this proof builds on {$floor} as the module's minimum. Bring the two into step.\n");
@@ -171,8 +199,49 @@ $refuses = static function (string $file, string $changed, callable $check): boo
 
 $failed = false;
 
+// The module commits the corpus of the committed model: the same files, byte for byte, and nothing else.
+$frozen = [];
+
+foreach (glob(WireCorpusModels::dir(GoClientModels::COMMITTED).'/*.json') ?: [] as $file) {
+    $frozen[basename($file)] = (string) file_get_contents($file);
+}
+
+if ($frozen === []) {
+    fwrite(STDERR, 'go client: the model ['.GoClientModels::COMMITTED.'] has no corpus in '.WireCorpusModels::dir(GoClientModels::COMMITTED).". Record it with `composer polyglot:wire-corpus`.\n");
+    exit(2);
+}
+
+$committed = [];
+
+foreach (is_dir("{$module}/{$conformance}/cases") ? (scandir("{$module}/{$conformance}/cases") ?: []) : [] as $entry) {
+    if ($entry !== '.' && $entry !== '..') {
+        $committed[$entry] = is_file("{$module}/{$conformance}/cases/{$entry}") ? (string) file_get_contents("{$module}/{$conformance}/cases/{$entry}") : null;
+    }
+}
+
+$strays = [];
+
+foreach ($frozen as $name => $bytes) {
+    if (! array_key_exists($name, $committed)) {
+        $strays[] = "{$name} is not there";
+    } elseif ($committed[$name] !== $bytes) {
+        $strays[] = "{$name} is not the bytes that were recorded";
+    }
+}
+
+foreach (array_keys(array_diff_key($committed, $frozen)) as $name) {
+    $strays[] = "{$name} is no file of the corpus";
+}
+
+fwrite(STDOUT, sprintf("\n%s/cases of the checkout: %s\n", $conformance, $strays === []
+    ? sprintf('ok (the %d files of the frozen corpus of %s, byte for byte, and nothing else)', count($frozen), GoClientModels::COMMITTED)
+    : sprintf("FAILED (not the frozen corpus of %s, which is in tests/Codegen/Polyglot/Fixtures/conformance/%s)\n  | %s", GoClientModels::COMMITTED, GoClientModels::COMMITTED, implode("\n  | ", $strays))));
+
+$failed = $strays !== [];
+
 foreach ($models as $model) {
     $behaves = $model === 'stress';
+    $recorded = in_array($model, WireCorpusModels::NAMES, true);
     $files = GoClientModels::files($model);
     $work = sys_get_temp_dir().'/splicewire-go-proof-'.$model;
 
@@ -181,6 +250,8 @@ foreach ($models as $model) {
     $work = (string) realpath($work);
     $remove($work.'/api');
     $remove($work.'/MANIFEST.json');
+    $remove($work.'/'.TableWriter::PATH);
+    $remove("{$work}/{$conformance}/cases");
 
     if ($model !== GoClientModels::COMMITTED) {
         foreach ($committedOnly as $example) {
@@ -191,6 +262,20 @@ foreach ($models as $model) {
     foreach ($files as $path => $bytes) {
         @mkdir(dirname($work.'/'.$path), 0777, true);
         file_put_contents($work.'/'.$path, $bytes);
+    }
+
+    $corpus = $recorded ? (glob(WireCorpusModels::dir($model).'/*.json') ?: []) : [];
+    $cases = 0;
+
+    foreach ($corpus as $domain) {
+        @mkdir("{$work}/{$conformance}/cases", 0777, true);
+        copy($domain, "{$work}/{$conformance}/cases/".basename($domain));
+        $cases += count(json_decode((string) file_get_contents($domain), true, 512, JSON_THROW_ON_ERROR)['cases']);
+    }
+
+    if ($recorded && $cases === 0) {
+        fwrite(STDERR, "go client: the model [{$model}] has no case in ".WireCorpusModels::dir($model).". Record it with `composer polyglot:wire-corpus`.\n");
+        exit(2);
     }
 
     $tests = 0;
@@ -213,7 +298,9 @@ foreach ($models as $model) {
             'fmt' => escapeshellarg($gofmt).' -l .',
             'build' => 'go build ./...',
             'vet' => 'go vet ./...',
-            'test' => 'go test -count=1 -v ./...',
+            // With no corpus there is nothing to replay: every other test runs, and the table is compiled to run them.
+            'test' => 'go test -count=1 -v '.($recorded ? '' : "-skip '^TestReplay$' ").'./...',
+            ...($recorded ? ['replay' => $replay] : []),
             ...($behaves ? ['behaves' => 'go test -count=1 -v ./api/'] : []),
         ];
 
@@ -229,7 +316,20 @@ foreach ($models as $model) {
             }
 
             if ($step === 'test') {
-                $note = ' ('.preg_match_all('/^--- PASS: /m', $output).' passed'.($model === GoClientModels::COMMITTED ? ', the module\'s example of the generated client among them' : ', without the module\'s example of the committed client').')';
+                $note = ' ('.preg_match_all('/^--- PASS: /m', $output).' passed'.($model === GoClientModels::COMMITTED ? ', the module\'s example of the generated client among them' : ', without the module\'s example of the committed client').($recorded ? '' : ' and without the replay, which has no corpus').')';
+            }
+
+            if ($step === 'replay') {
+                // Two counts of one thing from two sides: the subtests that passed, one for each file and one for each
+                // case, against the files and the cases counted from the corpus above.
+                $domains = (int) preg_match_all('/^ {4}--- PASS: TestReplay\/[^\/\s]+ \(/m', $output);
+                $compared = (int) preg_match_all('/^ {8}--- PASS: TestReplay\/[^\/\s]+\/[^\/\s]+ \(/m', $output);
+                $note = sprintf(' (%d of %d domains, %d of %d cases, each the request the PHP client sent)', $domains, count($corpus), $compared, $cases);
+
+                if ($status === 0 && ($domains !== count($corpus) || $compared !== $cases)) {
+                    $status = 1;
+                    $note .= ': the replay passed without comparing every case of the corpus';
+                }
             }
 
             if ($step === 'behaves') {
@@ -275,7 +375,56 @@ foreach ($models as $model) {
             $problems[] = 'build passed a name nothing declares in api/client.go';
         }
 
-        $shown = 'a mis-indented line is listed by gofmt; a repeated JSON key fails vet; an undeclared name fails build';
+        // Control 4: a name nothing declares in the generated table has to fail vet. `go build` leaves a test file
+        // out, so this is what shows the table is compiled, whether or not the model has a corpus to replay.
+        $table = $work.'/'.TableWriter::PATH;
+
+        if (! $refuses($table, file_get_contents($table)."\nvar _ = neverDeclared\n", static fn (): bool => $run($work, $toolchain, "go vet ./{$conformance}/")[0] !== 0)) {
+            $problems[] = 'vet passed a name nothing declares in '.TableWriter::PATH;
+        }
+
+        $shown = 'a mis-indented line is listed by gofmt; a repeated JSON key fails vet; an undeclared name fails build, and vet in the table';
+
+        if ($recorded) {
+            // A replay that is red on a case, with the difference it has to name. A replay that did not compile, or
+            // failed for another reason, is not the red a control is after.
+            $red = static fn (string $difference): callable => static function () use ($run, $work, $toolchain, $replay, $difference): bool {
+                [$status, $output] = $run($work, $toolchain, $replay);
+
+                return $status !== 0
+                    && preg_match('/^ {8}--- FAIL: TestReplay\/[^\/\s]+\/[^\/\s]+ \(/m', $output) === 1
+                    && str_contains($output, "{$difference}: sent ");
+            };
+
+            // Control 5: a recorded request that is not what the client sends has to fail the replay.
+            $domain = "{$work}/{$conformance}/cases/".basename($corpus[0]);
+            $changed = preg_replace('/^( +"path": "[^"]+)"/m', '$1x"', (string) file_get_contents($domain), 1, $count);
+
+            if ($count !== 1) {
+                $problems[] = 'no recorded path was found to change in '.basename($domain);
+            } elseif (! $refuses($domain, (string) $changed, $red('path'))) {
+                $problems[] = 'the replay passed a recorded path the client does not send';
+            }
+
+            // Control 6: a query argument the generated code sends under another name has to fail the replay.
+            $renamed = null;
+
+            foreach (glob($work.'/api/*_service.go') ?: [] as $service) {
+                $other = preg_replace('/^(\truntime\.Query(?:Opt|Or|List)?\(request, "[^"]+)"/m', '$1x"', (string) file_get_contents($service), 1, $count);
+
+                if ($count === 1) {
+                    $renamed = $refuses($service, (string) $other, $red('query'));
+
+                    break;
+                }
+            }
+
+            if ($renamed !== true) {
+                $problems[] = $renamed === null ? 'no generated query argument was found to rename' : 'the replay passed a renamed query argument';
+            }
+
+            $shown .= '; a changed recorded path and a renamed query argument each fail the replay on a case';
+        }
 
         if ($behaves) {
             // Control 4: a default the generated code sends under another value has to fail the behaviour tests.
@@ -293,6 +442,10 @@ foreach ($models as $model) {
 
         fwrite(STDOUT, sprintf("    %-7s %s\n", 'control', $problems === [] ? "ok ({$shown})" : 'FAILED ('.implode('; ', $problems).')'));
 
+        if (! $recorded) {
+            fwrite(STDOUT, sprintf("    %-7s %s\n", 'replay', 'none (the model has no PHP client to record; its table is formatted, vetted and compiled)'));
+        }
+
         $failed = $failed || $problems !== [];
     }
 
@@ -303,6 +456,6 @@ foreach ($models as $model) {
     }
 }
 
-fwrite(STDOUT, "\ngo client: ".($failed ? 'FAILED' : 'every model formats, builds, vets and tests on '.implode(' and ', array_keys($toolchains)).(in_array('stress', $models, true) ? ', the stress client behaves as its tests say' : '').', and every control fails as it should')."\n");
+fwrite(STDOUT, "\ngo client: ".($failed ? 'FAILED' : 'every model formats, builds, vets and tests on '.implode(' and ', array_keys($toolchains)).', every model with a corpus replays it'.(in_array('stress', $models, true) ? ', the stress client behaves as its tests say' : '').', and every control fails as it should')."\n");
 
 exit($failed ? 1 : 0);

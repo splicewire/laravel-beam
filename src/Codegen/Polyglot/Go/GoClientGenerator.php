@@ -22,9 +22,9 @@ use Splicewire\Beam\Codegen\Polyglot\SurfaceResolver;
  *
  * The surface comes from {@see SurfaceResolver}, which is where a shape the two languages cannot share stops. What is
  * written here is `docs/go-and-rust-client-contract.md` in Go: `api/client.go`, `api/types.go`, `api/enums.go`, one
- * `api/<domain>_service.go` for each domain, and `MANIFEST.json`. The bytes are the committed bytes; no formatter
- * runs after this, so every file is written the way `gofmt` leaves it: {@see Docs} for a comment, {@see Fields} for
- * the columns of a struct, {@see Source} for the imports.
+ * `api/<domain>_service.go` for each domain, `conformance/table_test.go` ({@see TableWriter}) and `MANIFEST.json`.
+ * The bytes are the committed bytes; no formatter runs after this, so every file is written the way `gofmt` leaves
+ * it: {@see Docs} for a comment, {@see Fields} for the columns of a struct, {@see Source} for the imports.
  *
  * A surface this cannot write in full is not written in part: generation stops with an {@see Unemittable} that names
  * the operation, the type or the option.
@@ -39,7 +39,7 @@ final class GoClientGenerator implements Generator
     public const string MODULE = 'github.com/splicewire/go-connector';
 
     /** The generated files a `deny` glob may not take away: every other generated file is written against them. */
-    private const array FIXED = ['MANIFEST.json', 'api/client.go', 'api/enums.go', 'api/types.go'];
+    private const array FIXED = ['MANIFEST.json', 'api/client.go', 'api/enums.go', 'api/types.go', TableWriter::PATH];
 
     /** A module path: a host name in lower case, then elements of ASCII letters, digits, `-`, `_` and `.`. */
     private const string MODULE_PATH = '/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)*$/D';
@@ -102,6 +102,9 @@ final class GoClientGenerator implements Generator
         }
 
         $files['api/client.go'] = ClientWriter::file(array_values($services), $module);
+
+        // The table calls the services that were written, so a domain a glob took away has no entry in it.
+        $files[TableWriter::PATH] = (new TableWriter($writer, $module))->file($services);
 
         ksort($files, SORT_STRING);
 

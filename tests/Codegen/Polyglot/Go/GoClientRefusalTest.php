@@ -5,6 +5,7 @@ namespace Splicewire\Beam\Tests\Codegen\Polyglot\Go;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Splicewire\Beam\Codegen\Polyglot\Go\GoClientGenerator;
+use Splicewire\Beam\Codegen\Polyglot\Go\TableWriter;
 use Splicewire\Beam\Codegen\Polyglot\Go\Unemittable;
 use Splicewire\Beam\Codegen\Polyglot\Go\UnemittableReason;
 use Splicewire\Beam\Codegen\Polyglot\Surface\Arg;
@@ -75,7 +76,7 @@ final class GoClientRefusalTest extends TestCase
             self::method('upload', self::post('UploadThing', new Body(BodyKind::Multipart, [self::arg('file', SurfaceType::of(TypeKind::File), ArgLocation::Part, true)], [new BodyMember('file', 'file')], 'file'), route: '/uploads')),
         )]), ['api/nothing_*_service.go']);
 
-        $this->assertSame(['MANIFEST.json', 'api/client.go', 'api/enums.go', 'api/things_service.go', 'api/types.go'], array_keys($files));
+        $this->assertSame(['MANIFEST.json', 'api/client.go', 'api/enums.go', 'api/things_service.go', 'api/types.go', TableWriter::PATH], array_keys($files));
     }
 
     /**
@@ -91,10 +92,14 @@ final class GoClientRefusalTest extends TestCase
             [new RecordType('Thing', 'ThingData', [new RecordField('error', self::string()), new RecordField('marshal_json', self::string()), new RecordField('2fa', self::string())])],
         ));
 
-        $this->assertSame(['MANIFEST.json', 'api/2fa_service.go', 'api/client.go', 'api/client_service.go', 'api/enums.go', 'api/types.go'], array_keys($files));
+        $this->assertSame(['MANIFEST.json', 'api/2fa_service.go', 'api/client.go', 'api/client_service.go', 'api/enums.go', 'api/types.go', TableWriter::PATH], array_keys($files));
         $this->assertStringContainsString('func (s *ClientService) Error(ctx context.Context, type_ string, input_ string) (*runtime.Response, error) {', $files['api/client_service.go']);
         $this->assertStringContainsString('func (s *N2faService) Do(ctx context.Context) (*runtime.Response, error) {', $files['api/2fa_service.go']);
         $this->assertStringContainsString("\tN2fa *N2faService\n", $files['api/client.go']);
+
+        // The table of the replay names a domain, a method and an argument as the surface does, each as a string.
+        $this->assertStringContainsString("\t\"2fa\": func(c *call) {\n\t\tswitch c.method {\n\t\tcase \"do\":\n\t\t\tc.sent(c.client.N2fa.Do(c.ctx))\n", $files[TableWriter::PATH]);
+        $this->assertStringContainsString("\t\tcase \"error\":\n\t\t\tc.sent(c.client.Client.Error(c.ctx, positional[string](c, \"type\"), positional[string](c, \"input\")))\n", $files[TableWriter::PATH]);
         $this->assertStringContainsString("\tError_       string `json:\"error\"`\n\tMarshalJSON_ string `json:\"marshal_json\"`\n\tN2fa         string `json:\"2fa\"`\n", $files['api/types.go']);
     }
 
@@ -289,6 +294,8 @@ final class GoClientRefusalTest extends TestCase
             'a deny glob over the records' => [UnemittableReason::DenyGlob, $base, ['api/things_service.go', 'api/types.go'], 'deny', '[api/types.go]'],
             'a deny glob over the enums' => [UnemittableReason::DenyGlob, $base, ['*/enums.*'], 'deny', '[api/enums.go]'],
             'a deny glob over the manifest' => [UnemittableReason::DenyGlob, $base, ['*.json'], 'deny', '[MANIFEST.json]'],
+            'a deny glob over the table of the replay' => [UnemittableReason::DenyGlob, $base, ['conformance/*'], 'deny', 'The glob [conformance/*] matches [conformance/table_test.go]'],
+            'a deny glob over every test file' => [UnemittableReason::DenyGlob, $base, ['api/things_service.go', '*_test.go'], 'deny', '[conformance/table_test.go]'],
 
             'a module option that is not a string' => [UnemittableReason::ModulePath, $base, [], 'module', 'a module path', ['github.com/splicewire/go-connector']],
             'a module path that is empty' => [UnemittableReason::ModulePath, $base, [], 'module', 'a module path', ''],
