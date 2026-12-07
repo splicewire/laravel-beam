@@ -1,0 +1,21 @@
+{
+    "stack": "splicewire-client-rust",
+    "contract": 1,
+    "counts": {
+        "services": 2,
+        "requests": 10,
+        "methods": 11,
+        "types": 2,
+        "enums": 0,
+        "refusals": 1,
+        "untypedFields": 0,
+        "droppedParameters": 1
+    },
+    "files": [
+        "src/api/enums.rs",
+        "src/api/mod.rs",
+        "src/api/things.rs",
+        "src/api/types.rs",
+        "src/api/uploads.rs"
+    ]
+}

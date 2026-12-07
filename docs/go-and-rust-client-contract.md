@@ -11,10 +11,10 @@ Two rules decide every question this document leaves open:
   path, query, body and auth header. Where this document and the wire corpus disagree, the corpus is right and this
   document is corrected in the same change.
 - **Generation refuses rather than guesses.** A name collision, an operation the registry lists but the spec lacks, or
-  a shape this document does not cover stops generation with a message naming the operation and one of the reasons
-  section 12 lists. Nothing is renamed silently. One thing is left out without stopping, because PHP leaves it out: a
-  query parameter the PHP request has no argument for. Each is listed on its request and counted in the manifest
-  (section 3).
+  a shape this document does not cover stops generation with a message naming what was being written and one of the
+  reasons section 12 lists. Nothing is renamed silently. One thing is left out without stopping, because PHP leaves it
+  out: a query parameter the PHP request has no argument for. Each is listed on its request and counted in the
+  manifest (section 3).
 
 ## 1. Inputs
 
@@ -70,7 +70,7 @@ Each stack adds options of its own:
 | Option | Stack | Default | Meaning |
 | --- | --- | --- | --- |
 | `module` | Go | `github.com/splicewire/go-connector` | the module path generated imports use |
-| `crate` | Rust | `splicewire-connector` | the package name; the library name is the same with `_` for `-` |
+| `crate` | Rust | `splicewire-connector` | the package name; the library name is the same with `_` for `-`. The generated modules reach the runtime as `crate::runtime` and do not carry the name. The conformance test (section 9) is compiled outside the crate, and is where the name is written |
 | `methods` | both | `[]` | per `"VERB /path"` overrides of a registered operation: `name`, and `returns: raw`. Empty until a derived name or return is wrong |
 | `deny` | both | `[]` | globs over that stack's own emitted paths. The resolver does not read it, and the PHP stack's globs are not carried over |
 
@@ -81,6 +81,13 @@ names an operation the registry does not list, holds a key other than `name` and
 an identifier or a `returns` other than `raw`, or sets `returns: raw` where no method returns a record, so that it
 would change nothing. The option is never given to the PHP generator. The parity comparison (section 2) is given it,
 and does not compare a name or a return it overrides.
+
+**The `deny` option.** A glob is matched against a generated path, written from the repository root. In Rust a glob
+that matches `src/api/<module>.rs` leaves that domain out whole: its file, its `pub mod` line and its accessor on the
+client. Records and enums are not filtered, so a type only that domain reaches is still written. A glob that matches
+`MANIFEST.json`, `src/api/mod.rs`, `src/api/types.rs` or `src/api/enums.rs` stops generation, because every other
+generated file is written against those four, and so does an entry that is not a non-empty string (`denyGlob`,
+section 12). The manifest's file list follows `deny`. Its counts do not: they are the surface's.
 
 ## 2. The surface description
 
@@ -237,8 +244,22 @@ only within a domain (`GenerateComposition` is a request of both Compositions an
 `<Domain><Request.name>Input`. The input is left out of the signature when the request has no body argument and no
 query argument.
 
-**Binds.** A method with `bind` sends the bound constant for that argument. If the caller sets the same field to a
-different value the method returns a configuration error before sending. The file of an upload cannot be bound.
+**The Rust signature.** A positional argument is `&str` for a string or a uuid, `i64` for an int and `&enums::X` for
+an enum. The input follows the positional arguments and is passed by value. Its fields are the body arguments and then
+the query arguments. An optional one is `Option<T>`, and the file of an upload is a `runtime::File`. An input with no
+required field derives `Default`, so a caller writes the fields it sets and `..Default::default()`. An input with a
+required field has no `Default`. It has `new(…)`, which takes the required fields in order and leaves the others
+unset.
+
+**Binds.** A method with `bind` sends the bound constant for that argument. A bound path argument is not a parameter
+of the method. A bound argument of the input stays a field of it: left unset it takes the constant, and set to a
+different value it makes the method return a configuration error before sending. A bound field that is required has
+to be given, and has to hold the constant. The file of an upload cannot be bound.
+
+**Constants.** A bound value has to be a value of its argument's type, and for an enum a case the enum declares. The
+same holds for a default the spec declares for a query argument or a multipart part. An emitter stops where one is not
+(`bindValue` and `argumentHasNoHelper`, section 12). A JSON body member is the exception: its unset value is sent as
+the JSON the spec gives, whatever the member's type.
 
 **Uploads.** The file of a multipart request is one argument, which `resource.parameters` may rename. The PHP request
 has a second parameter for the file's name (`fileName`); in Go and Rust the file value carries its own name, so a
@@ -263,8 +284,35 @@ never an automatic suffix.
 
 Go applies a closed initialism table when casing: `Id→ID`, `Url→URL`, `Uri→URI`, `Api→API`, `Uuid→UUID`, `Json→JSON`,
 `Http→HTTP`. A Go positional argument that is a keyword or predeclared identifier takes a trailing underscore
-(`type_`). A Rust identifier that is a keyword is written raw (`r#type`); `self`, `Self`, `super` and `crate` cannot be
-raw and take a trailing underscore.
+(`type_`). A Rust identifier that is a keyword is written raw (`r#type`); `self`, `super` and `crate` cannot be raw and
+take a trailing underscore.
+
+**Rust names.** A name is split into words at every character that is not an ASCII letter or digit, before a capital
+that follows a small letter or a digit, and before the last capital of a run that a small letter follows (`HTTPServer`
+is `http_server` and `HttpServer`; `TX` is `Tx`). The emitter then settles what Rust itself would refuse with the
+marks below, and stops (section 12) where it has no mark:
+
+- An identifier that would begin with a digit takes a leading underscore. A name with no ASCII letter or digit stops
+  generation (`emptyName`).
+- A positional argument named `found`, `input`, `refusal`, `request` or `response` takes a trailing underscore,
+  because the generated function uses those names itself. A field of an input is never renamed for this.
+- An enum case that would be the variant `Unknown` or `Self` is `Unknown_` or `Self_`. `Unknown` is the variant that
+  keeps a value the enum does not declare (section 5).
+- A record, an enum, a service or an input that would be named `Box`, `Err`, `From`, `None`, `Ok`, `Option`, `Result`,
+  `Self`, `Some`, `String` or `Vec` stops generation (`reservedName`). Every generated file uses those names for
+  something else.
+- A domain is a module and an accessor on the client. One whose module would be `enums`, `mod`, `runtime` or `types`
+  stops generation (`moduleName`). So does one whose accessor would be `base_url`, `builder`, `clone`, `clone_from`,
+  `fmt`, `guest` or `send`, which the runtime's client already has (`accessorName`), and one with no method
+  (`emptyService`).
+- Two items Rust would give one name stop generation (`nameTwice`): two domains, two records, two enums, two fields of
+  a record, two variants of an enum, two methods of a service, two requests of a domain (by builder or by input), an
+  input and its domain's service, two arguments of a request, and a path argument whose name is its own request's
+  builder. The resolver has already refused most of these (section 3). The emitter checks them again because it
+  compares the names as Rust spells them.
+
+A request's builder (section 6) is a function of its domain's module, named for the request in `snake_case`:
+`fragments::update_fragment`.
 
 **Type names.** A type is named for its component's short name. The spec hash-suffixes some components
 (`Name__<64 hex>`); the suffix is dropped. If any other component of the model has that short name, whether or not a
@@ -281,7 +329,7 @@ the model's 562 components carry the suffix, and no two hashes under one short n
 | Query argument | sent unless its value is null. Strings as written, integers in decimal, booleans as `1` and `0`, floats in the shortest form (`1.0` is `1`). A list is `key[0]=a&key[1]=b`. A family argument is a string-to-string map sent as `prefix[key]=value` |
 | JSON body | every body argument is a member, always. An unset optional argument sends its `unset` value |
 | Collapsed body | the one argument is the body, sent as given |
-| Multipart body | the file argument is one part with a file name. A list is one part per element under the same name. A null scalar is left out. A boolean is `1` or `0` |
+| Multipart body | the file argument is one part with a file name. A list is one part per element under the same name, and an unset or empty list adds no part. A null scalar is left out. A boolean is `1` or `0`. In a list of JSON values an element is written as it is when it is a string and in decimal when it is a whole number. Any other element (null, a boolean, a fraction, a list, an object) is a configuration error, because it has no one spelling in a part |
 | No body | no body and no `Content-Type` |
 | Headers | `Accept: application/json` always. `Content-Type` comes from the body kind and is never set client-wide |
 | Auth | bearer: `Authorization: Bearer <token>`. Guest: `X-Guest-Token: <token>`. Never both. A client with no token sends neither |
@@ -315,7 +363,7 @@ unset parameters absent.
 | `float` | `float64` | `f64` |
 | `bool` | `bool` | `bool` |
 | `timestamp` | `string`, as sent | `String`, as sent |
-| `bytes` | `[]byte`; a multipart file is `runtime.File` | `Vec<u8>`; a multipart file is `runtime::File` |
+| `bytes` | not written (below); a multipart file is `runtime.File` | not written (below); a multipart file is `runtime::File` |
 | `json` | `json.RawMessage` in a response, `any` in an input | `serde_json::Value` |
 | `list` of T | `[]T` | `Vec<T>` |
 | `map` of T | `map[string]T` | `BTreeMap<String, T>` |
@@ -328,6 +376,18 @@ unset parameters absent.
 - **Optional and nullable are one case.** The model has one `optional` kind for "may be left out" and "may be null".
   An input field of that kind is unset or set; section 4 says what unset sends. A response field of that kind decodes
   both a missing member and `null` to the unset value.
+- **A record inside an argument leaves out its unset optional fields.** Section 4's "always a member" is about the
+  arguments of the request. A record a caller passes as an argument, or inside one, is sent with the fields the caller
+  set, as the array a PHP caller builds is. In Rust every optional field of a record carries
+  `#[serde(skip_serializing_if = "Option::is_none")]`. So version 1 cannot send `null` for such a field (section 11).
+- **`bytes` is not written.** The model's `bytes` is a string the spec marks as binary, and neither the spec nor the
+  PHP client says how one is spelled inside JSON. A field or an argument of that type stops generation in the emitter
+  (`typeHasNoRustForm` in Rust) until this document says. The fixture reaches none. The file of an upload is `file`,
+  not `bytes`, and is the runtime's `File`; a `file` anywhere else stops generation the same way.
+- **Rust records and enums.** A record derives `Clone`, `Debug`, `PartialEq`, `serde::Serialize` and
+  `serde::Deserialize`. An enum derives `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash`, has `as_str()` or `as_i64()`,
+  and converts from `&str` or `i64`. An enum with no case, or with a case that is not a value of its backing type,
+  stops generation (`enumCases`).
 - **Enums accept values they do not know.** A Go enum is a named string, so an unknown value passes through. The Rust
   emitter writes `Serialize` and `Deserialize` by hand so `Unknown` keeps the value it received.
 - **What is emitted.** A record or an enum is emitted when a registered operation reaches it: through an argument, a
@@ -395,7 +455,11 @@ requires a `data` entry for a refusal's component; the resolver does not, becaus
 spec.
 
 Each request also has a public builder that returns the unsent request, so a caller who needs headers or pagination
-members sends it through the runtime and reads the raw response.
+members sends it through the runtime and reads the raw response. The builder takes every path argument and the input,
+binds nothing, and registers the refusals the operation declares, which is how a request sent through the runtime gets
+them (section 7). Every method of a request sends through that one builder. So two methods of one request that declare
+different refusals stop generation (`refusalsDisagree`), and so does a refusal declared for anything but an HTTP status
+from 100 to 599 (`refusalStatus`).
 
 ## 7. The runtime
 
@@ -417,9 +481,11 @@ The runtime is hand-written, small, and has no generated code in it.
   response.
 - **A configuration error** is returned before anything is sent for: a base URL that is not an absolute `http` or
   `https` URL, or that carries a user name, a password, a query string or a fragment; a blank token, or one that holds
-  a control character; a guest client given a bearer token; a path argument that is empty, `.` or `..`; an argument
-  that cannot be written as JSON; and a bound argument set to another value (section 3). The base URL is used with
-  surrounding space and trailing `/` removed.
+  a control character; a guest client given a bearer token; a path argument that is empty, `.` or `..`; a path with a
+  placeholder nothing filled, or a path argument given for a placeholder the path does not hold; an argument that
+  cannot be written as JSON; a JSON value in a multipart part that is neither a string nor a whole number (section 4);
+  and a bound argument set to another value (section 3). The base URL is used with surrounding space and trailing `/`
+  removed.
 - A custom transport replaces the default timeouts with whatever it does itself. In Rust, `.transport(t)` together
   with `.timeout(d)` or with `.reqwest(client)` is a configuration error. `.reqwest(client)` with `.timeout(d)` puts
   that limit on each request; without it the caller's client keeps its own limits. The defaults are the public
@@ -431,6 +497,26 @@ The runtime is hand-written, small, and has no generated code in it.
   caller's tests use the same one, and none of them opens a connection to anything but the local machine.
 - The Rust request holds its body as a value (`None`, `Json`, `Multipart(parts)`), and the default transport encodes
   it. The Go request is a `*http.Request` by the time it reaches the seam.
+- **What generated Rust calls.** A generated statement is one call whose arguments are a name, a literal or a field of
+  the input, so the runtime has a helper for each way an argument is sent. The helpers are public. Generated code is
+  written against their names and against what each sends, so changing either is a change to this document and a
+  regeneration.
+
+  | For | Helpers |
+  | --- | --- |
+  | The request | `Request::new(method, "/path/{name}")`: the path is written with its placeholders. The methods are `GET`, `POST`, `PUT`, `PATCH` and `DELETE`, and any other stops generation (`verb`) |
+  | A path argument | `path_arg(name, value)` for each placeholder, which percent-encodes the value |
+  | A query argument | `query`, `query_opt`, `query_or`; `query_list`, `query_list_opt`; `query_family`, `query_family_opt` |
+  | A JSON body member | `member`, `member_or`, `member_or_json`. A JSON body with no member stops generation (`emptyJsonBody`) |
+  | A collapsed body | `payload`, `payload_or_json` |
+  | A multipart part | `file`; `part`, `part_opt`, `part_or`; `part_list`, `part_list_opt`; `part_values`, `part_values_opt` |
+  | A bound argument | `runtime::bind` for an optional field of the input and `runtime::bind_required` for a required one |
+  | A refusal | `Refusal::of::<T>(status, &[])`, `requires(member)` for each required member, then `Request::refusal` |
+  | A return | `Response::data` for a record and `data_list` for a list of records; `find` or `find_at(path)` for a `result` hint, then `Found::requires(member)` and `json` or `string` |
+
+  The plain form sends a value that is always given. `_opt` sends nothing when the value is unset. `_or` sends the
+  default the API declares, and `_or_json` an unset value written as JSON text (`[]`). An argument with no helper for
+  its type, or for its unset value, where it travels stops generation (`argumentHasNoHelper`).
 - Dependencies: Go uses the standard library only. Rust uses `reqwest`, `serde` and `serde_json`. Neither depends on
   Laravel Go or Laravel Rust. Each client's minimum toolchain is whatever its own dependencies need.
 
@@ -454,15 +540,67 @@ splicewire/go-connector                      splicewire/rust-connector
 builds one client. In Go, `splicewire.New(baseURL, opts...)` returns the generated `*api.Client`.
 
 **Manifest.** Each stack writes `MANIFEST.json` at the repository root. It holds the stack id, the contract version,
-the sorted list of generated paths, and the surface's `counts`: services, requests, methods, types, enums, refusals,
-untyped fields and dropped parameters. It holds no timestamp and no commit id, so two runs over the same inputs are
-byte-identical.
+the surface's `counts` (services, requests, methods, types, enums, refusals, untyped fields and dropped parameters),
+and the sorted list of the generated paths under the directories the emitter owns. It does not list itself. It holds
+no timestamp and no commit id, so two runs over the same inputs are byte-identical. The counts are the surface's
+whatever `deny` leaves out (section 1).
 
 **Header.** Every generated Go file begins `// Code generated by splicewire-client-go. DO NOT EDIT.` Every generated
 Rust file begins `// @generated by splicewire-client-rust. Do not edit.`
 
 **Bytes.** The emitter's output is what is committed. `gofmt -l` printing nothing and `cargo fmt --check` passing are
 part of each repository's toolchain proof.
+
+**The Rust files.** `src/api/mod.rs` declares the modules in byte order and adds one accessor per domain to the
+runtime's `Client`, in registry order. `types.rs` holds every record and `enums.rs` every enum. Each domain has one
+file named for its module, holding the service with its methods and then, for each request, its input and its
+builder. A generated file reaches the runtime as `crate::runtime` and its siblings as `super::types` and
+`super::enums`. `src/lib.rs` declares `pub mod api;`.
+
+**No formatter runs on the Rust files.** The emitter lays out every line itself, from rules measured against
+`rustfmt` at the crate's edition (2024) with no `rustfmt.toml`, and marks nothing `#[rustfmt::skip]`. A line it has
+no measured rule for stops generation (`layout`): a host whose names are longer than the measured widths gets a
+refusal that names the line, never a file `cargo fmt --check` would fail. `composer polyglot:rust-layout` proves the
+rules against the installed `rustfmt`.
+
+**Generated docs.** A method carries the operation's description, then ``Sends `VERB /path`.``, then one
+``Fixes `name` to `value`.`` for each argument it binds. An input's field carries the argument's description (a
+family's lists its facets) and ``Sent as `value` when unset.`` where an unset field sends something. A record and its
+fields carry the component's descriptions, and an enum's variant carries the value it stands for. A description is the
+spec author's text and `rustdoc` reads Markdown, so the emitter carries it over made safe, and `cargo doc` with
+warnings denied is part of the proof:
+
+- Outside a code span `\`, `[`, `]` and `<` are escaped, so nothing in the text becomes a link or an HTML tag. A
+  Markdown link to an `http` or `https` URL and a `<https://…>` link are kept.
+- A bare `http` or `https` URL is wrapped as `<…>`. Sentence punctuation after it, and a closing parenthesis it does
+  not open, are not part of it.
+- A backtick with no partner is escaped. A tab becomes four columns, and a line's indent is cut to three columns so it
+  is never an indented code block.
+- Every code fence is marked `text`, and one left open is closed, so no description is compiled as a doctest.
+- A description's line keeps its own length. It is the one kind of generated line that is not held to the line width.
+
+**Clippy.** The generated code passes `cargo clippy --all-targets -- -D warnings` with these allowed, and nothing
+else:
+
+| Where | Allowed | Because |
+| --- | --- | --- |
+| `src/api/mod.rs`, for the module | `doc_lazy_continuation`, `doc_overindented_list_items` | how a description's lists are indented is its author's Markdown |
+| every generated `impl` of methods | `should_implement_trait`, `wrong_self_convention`, `new_ret_no_self` | a method is named for the API's operation, which may be `new`, `default`, `from_…` or `into_…` |
+| a method, a builder or a `new` with more than seven parameters | `too_many_arguments` | the parameters are the API's arguments |
+| `src/api/enums.rs` | `enum_variant_names` | the variants are the API's values |
+
+**The Rust proof.** `composer polyglot:rust-client -- <crate dir>` writes the emitter's files into a copy of the
+crate, exactly as written, and runs `cargo fmt --check`, Clippy as above, `cargo build`, `cargo test` and `cargo doc`
+with warnings denied. Two controls show the checks can fail: a generated line indented one column too far has to
+fail the format check, and an unused function added to `src/api/mod.rs` has to fail Clippy. Without `cargo` it exits
+2 naming the install. Clippy's lints change with the toolchain, so Clippy is asserted on the toolchain the proof runs
+on, which the proof prints, and on no other. The crate's minimum Rust version (`rust-version` in `Cargo.toml`) is
+asserted by a build on that version, which is the continuous-integration job's to run.
+
+The proof runs over three surfaces: a small constructed one, a stress surface built by hand for the branches no model
+reaches, and the frozen fixture. The golden test, its regeneration command (`composer polyglot:rust-golden`) and the
+proof take their files from one place, so the bytes that are compared are the bytes that are compiled. The golden
+test never writes.
 
 ## 9. A wire conformance case
 
@@ -547,6 +685,8 @@ the request and answers with a canned body, and compare with `expect`:
 - Automatic paging and parsed timestamps.
 - Typed unions, intersections and unnamed records.
 - A way to send "absent" for a body member (ADR-0248, decision 3).
+- A way to send `null` for an optional field of a record inside an argument. An unset one is left out (section 5).
+- `bytes`. A field or an argument of that type stops generation (section 5).
 
 ## 12. Why generation stops
 
@@ -597,3 +737,42 @@ Some of these stop where the PHP generator writes something today, and mark a pl
 rather than a choice made for Go and Rust. Among them: `reservedArgumentName` (a class that does not work), the
 optional boolean part under `argumentType` (a value the HTTP library refuses), `requestNameTwice` (one file written
 over another), and `argumentNameTwice` for two body members (one value sent for both).
+
+### The Rust emitter
+
+The resolver stops for what the surface cannot describe. The Rust emitter stops for what the surface describes and
+Rust, the runtime's helpers or the measured layouts cannot carry. It throws an `Unemittable` whose message is
+`[where] detail (reason)`, where `where` names what was being written: an operation (`VERB /path`), a method
+(`Domain.method`), a record, an enum, a service or the `deny` option. The reason is a case of the backed enum
+`Rust\UnemittableReason`. The list is closed: contract version 1 has these 18, each has a constructed case in
+`tests/Codegen/Polyglot/Rust/RustClientRefusalTest.php`, and adding or removing one is a change to this document.
+None occurs on the fixture, which the emitter proves by writing it. A surface with a case is never written in part.
+
+| Reason | Stops for |
+| --- | --- |
+| `contractVersion` | The surface was resolved for a contract version this emitter does not write. |
+| `moduleName` | A domain whose module would be `enums`, `mod`, `runtime` or `types`. |
+| `accessorName` | A domain whose accessor would be a method the runtime's client already has. |
+| `emptyService` | A domain with no method. |
+| `nameTwice` | Two items of one scope that Rust would give one name (section 3). |
+| `reservedName` | A record, an enum, a service or an input named for a type or constructor every generated file uses, such as `Option`. |
+| `emptyName` | A name with no ASCII letter or digit to make an identifier from. |
+| `unknownType` | A record or an enum that is referred to and that the surface does not declare. A resolved surface has none. |
+| `typeHasNoRustForm` | `bytes` anywhere, a `file` that is not the one file of an upload, a list, map or optional that does not say what it holds, or a method that returns a record and names none. |
+| `argumentHasNoHelper` | An argument whose type, or whose unset value, no runtime helper sends from where the argument travels; and a body whose members and arguments do not account for each other. |
+| `bindValue` | A bound constant that is not a value of its argument's type or not a declared case of its enum, or a bind that names no argument. |
+| `refusalsDisagree` | Two methods of one request that declare different refusals. |
+| `refusalStatus` | A refusal declared for something other than an HTTP status from 100 to 599. |
+| `verb` | A request with an HTTP method other than `GET`, `POST`, `PUT`, `PATCH` and `DELETE`. |
+| `emptyJsonBody` | A JSON body with no member to send. |
+| `enumCases` | An enum with no case, with a case that is not a value of its backing type, or backed by neither a string nor an int. |
+| `denyGlob` | A `deny` option that is not a list of non-empty strings, or a glob that matches a file other than one domain's own module. |
+| `layout` | A line `rustfmt` would break in a way the emitter has not measured. |
+
+The emitter writes any surface it is given, so it checks for itself what the resolver has usually refused already.
+Three of these a surface the resolver returns never has: `contractVersion` (the resolver writes its own version),
+`unknownType` (the resolver stops first, with `danglingReference`) and `refusalsDisagree` (the resolver gives every
+method of an operation the operation's refusals, section 6). The resolver has no rule for what is Rust's alone, so a
+host's own spec, registry or options can reach `moduleName`, `accessorName`, `reservedName`, `typeHasNoRustForm`,
+`argumentHasNoHelper`, `bindValue`, `denyGlob` and `layout`. A domain named `Types` is a `moduleName`, and a query
+argument whose declared default is not a value of its type is an `argumentHasNoHelper`.
