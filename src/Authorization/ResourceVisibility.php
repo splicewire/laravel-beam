@@ -114,8 +114,17 @@ class ResourceVisibility
             $particle = $resource instanceof ParticleResource
                 ? $resource
                 : $this->particles->find($resource->key);
+            // A frame definition is asked by ITS OWN `policy`: the posture above already read it there, so a
+            // realm projection whose overlay sets `policy` is gated by that realm's ability, not the
+            // declaration's (herd-frame-convergence 17 Q1b). An unprojected definition copies the
+            // declaration's `policy`, so it answers exactly as the raw declaration does.
             $ability = $particle !== null
-                ? app(ResourceReadGuard::class)->declaredReadAbility($particle, $mountedRealm, $request ?? request())
+                ? app(ResourceReadGuard::class)->declaredReadAbility(
+                    $particle,
+                    $mountedRealm,
+                    $request ?? request(),
+                    $resource instanceof ResourceDefinition ? $this->policyOf($resource) : null,
+                )
                 : $this->policyOf($resource);
 
             // A policy class is not a subject-free ability. Preserve Gate's policy-class
@@ -261,8 +270,9 @@ class ResourceVisibility
      * The declared ability, `''` when none — read off the object handed in, never re-fetched. So a caller
      * holding a realm-projected frame definition is answered by that projection's `policy`, while one
      * holding the raw `ParticleResource` (the filter sub-surface, the audit) reads the declaration's own.
-     * No realm override sets `policy` today; `config/frame.php` at the flagship records that overrides
-     * reach the manifest, not the transport.
+     * A realm override that sets `policy` therefore gates every surface that holds the projection (the realm
+     * manifest and its nav, herd-frame-convergence 17 Q1b); `config/frame.php` at the flagship records that
+     * overrides reach the manifest, not the transport.
      */
     private function policyOf(ResourceDefinition|ParticleResource $resource): string
     {

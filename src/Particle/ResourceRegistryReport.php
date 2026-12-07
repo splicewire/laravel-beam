@@ -166,7 +166,7 @@ class ResourceRegistryReport
             label: $resource->label,
             realms: $this->registry->realmsFor($resource->key),
             section: $resource->section,
-            framed: $resource->isFramed(),
+            presented: $resource->isPresented(),
             backing: is_string($backing) ? $backing : $backing::class,
             model: $this->modelFor($resource),
             handler: $this->handlerFor($resource->key),

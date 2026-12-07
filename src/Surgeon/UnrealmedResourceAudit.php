@@ -12,10 +12,11 @@ use Splicewire\Beam\Particle\ParticleResource;
 use Splicewire\Beam\Particle\ParticleResourceRegistry;
 
 /**
- * A framed resource that belongs to **no realm** is registered and unreachable: it is in the registry,
- * it projects a `ResourceDefinition` perfectly well, and {@see ParticleResourceRegistry::definitions()}
- * filters it out of **every** realm — because that filter is `in_array($realm, realmsFor($key))` and an
- * empty membership list intersects nothing. There is no realm you can ask for that returns it.
+ * An addressable resource that belongs to **no realm** is registered and unreachable through any realm: it
+ * is in the registry, it projects a `ResourceDefinition` perfectly well, and every realm-mounted door — the
+ * realm gate a realm manifest and a realm route ask, and {@see ParticleResourceRegistry::definitions()}'s
+ * realm filter — refuses it, because each is `in_array($realm, realmsFor($key))` and an empty membership
+ * list intersects nothing. There is no realm you can ask for that returns it.
  *
  * ## Why counting could never find this
  *
@@ -25,19 +26,22 @@ use Splicewire\Beam\Particle\ParticleResourceRegistry;
  * framed resources there reached no realm at all**, and a bigger N is exactly what you get by adding
  * another one. A count cannot see membership; only naming the keys can. So this audit names them.
  *
- * ## It is scoped to FRAMED resources, deliberately
+ * ## It is scoped to ADDRESSABLE resources, presented or not (herd-frame-convergence 17 Q4)
  *
- * {@see ParticleResourceRegistry::keysForRealm()} has no `isFramed()` filter, and its docblock argues
- * correctly that membership is not a manifest concept. But the *defect* here is specifically that
- * `definitions($realm)` drops the resource, and `definitions()` is the only thing in beam that filters
- * by realm. A REST-only resource is served by its mounted route whatever its membership, so including
- * one here would double the row count with a different consequence silently attached to it.
+ * The population is every resource with a read Data shape
+ * ({@see ParticleResourceRegistry::hasAddressableResource()}), whether or not it is presented (declares a
+ * nav label, {@see ParticleResource::isPresented()}). Realm membership governs REACH, and reach does not
+ * depend on a label: a realm manifest lists an unlabelled typed resource its realm admits, so an unlabelled
+ * typed resource in no realm is exactly as unreachable as a labelled one. This audit used to read only the
+ * presented set, which hid those. A DTO-less resource stays out: it has no Frame projection for a realm to
+ * admit, and its mounted REST route serves it whatever its membership, so including it would attach a
+ * different consequence to the same row.
  *
  * ## The skip branch is what keeps this from being noise, and it is a measurement
  *
  * Swept across the 20 bootable `~/Herd` roots on 2026-08-30: **`~/Herd/splicewire-app` is the only host
  * in the estate that declares `frame.realms` at all.** Every other root has an empty map, so every
- * framed resource it registers is unrealmed — `~/Herd/tower` would report 33 rows, `~/Herd/beam` 12 —
+ * addressable resource it registers is unrealmed — `~/Herd/tower` would report 33 rows, `~/Herd/beam` 12 —
  * and none of it means anything, because those hosts never call `definitions($realm)`; they take the
  * `$realm === null` whole-catalog projection. A host that declares no membership on either rung has
  * nothing for a resource to be *outside of*.
@@ -90,8 +94,8 @@ use Splicewire\Beam\Particle\ParticleResourceRegistry;
  * instrument is a probe of the backing, and this is where it lives — the same registry walk, one fact
  * further in.
  *
- * Its population is **every registration that names a model, framed or not** — two of the three live
- * instances are REST-only, which the realm checks above deliberately exclude — and it runs whether or
+ * Its population is **every registration that names a model, typed or not** — two of the three live
+ * instances are DTO-less (REST-only), which the realm checks above deliberately exclude — and it runs whether or
  * not the host uses the realm axis at all: `~/Herd/tower` declares no realms and must still hear about
  * a missing table. A source-backed resource (`members`, `review-queue`) declares no model and is
  * counted, not probed.
@@ -113,7 +117,7 @@ class UnrealmedResourceAudit implements DoctorAudit
     /** The backing census line: backed / absent / unprobeable / source-backed. */
     public const CHECK_BACKING = 'resource.backing';
 
-    /** A framed resource whose membership is empty on both rungs: filtered out of every realm. */
+    /** An addressable resource whose membership is empty on both rungs: refused by every realm. */
     public const CHECK_UNREALMED = 'resource.realm.unrealmed';
 
     /** A `config('frame.realms')` entry naming a key nothing registered: silently dropped. */
@@ -304,22 +308,23 @@ class UnrealmedResourceAudit implements DoctorAudit
      */
     protected function realmFindings(): array
     {
-        $framed = array_values(array_filter(
+        // Q4: every ADDRESSABLE resource, presented or not; realm membership governs reach, not display.
+        $addressable = array_values(array_filter(
             $this->registry->all(),
-            fn (ParticleResource $resource) => $resource->isFramed(),
+            fn (ParticleResource $resource) => $this->registry->hasAddressableResource($resource->key),
         ));
 
-        if ($framed === []) {
+        if ($addressable === []) {
             return [Finding::inconclusive(
                 self::CHECK_CENSUS,
-                'No framed particle resources are registered in this host, so there is no manifest for a '
-                .'realm filter to drop anything from. Nothing was measured.'
+                'No addressable particle resources (none declares a read Data shape) are registered in this '
+                .'host, so there is nothing for a realm to admit or refuse. Nothing was measured.'
             )];
         }
 
         /** @var array<string, list<string>> $membership */
         $membership = [];
-        foreach ($framed as $resource) {
+        foreach ($addressable as $resource) {
             $membership[$resource->key] = $this->registry->realmsFor($resource->key);
         }
 
@@ -333,12 +338,12 @@ class UnrealmedResourceAudit implements DoctorAudit
             return [Finding::inconclusive(
                 self::CHECK_CENSUS,
                 sprintf(
-                    'This host declares no realm membership on either rung (%s) for any of its %d framed '
-                    .'resource%s, so it does not use the realm axis and nothing can be outside it — the '
-                    .'manifest is served unfiltered via definitions(null). Nothing was measured.',
+                    'This host declares no realm membership on either rung (%s) for any of its %d addressable '
+                    .'resource%s, so it does not use the realm axis and nothing can be outside it — no '
+                    .'realm-mounted door exists to refuse one. Nothing was measured.',
                     implode('/', $this->registry->rungs()),
-                    count($framed),
-                    count($framed) === 1 ? '' : 's',
+                    count($addressable),
+                    count($addressable) === 1 ? '' : 's',
                 ),
             )];
         }
@@ -350,15 +355,17 @@ class UnrealmedResourceAudit implements DoctorAudit
             $findings[] = Finding::warn(
                 self::CHECK_UNREALMED,
                 sprintf(
-                    '[%s] (%s) is a framed resource belonging to no realm, so definitions($realm) filters '
-                    .'it out of every one of this host\'s realms (%s) — it is registered and unreachable '
-                    .'through the manifest, silently. Add the key under whichever of those realms it '
+                    '[%s] (%s) is an addressable resource (%s) belonging to no realm, so every one of this '
+                    .'host\'s realms (%s) refuses it — it is registered and unreachable through any realm '
+                    .'manifest or realm route, silently. Add the key under whichever of those realms it '
                     .'belongs to in config(\'frame.realms\') or config(\'beam.core.resources.realm_map\'), '
                     .'or name them where it registers: '
-                    .'register($resource, [<realm>, …]). If it belongs to none of them, it is REST-only '
-                    .'and should not be framed.',
+                    .'register($resource, [<realm>, …]). A finding here is migration work, never a reason '
+                    .'to widen the realm gate; if it belongs to none of them, it should not declare a read '
+                    .'Data shape.',
                     $key,
                     $this->dataClassFor($key),
+                    $this->registry->hasPresentedResource($key) ? 'presented' : 'not presented',
                     implode(', ', $realms),
                 ),
             );
@@ -384,9 +391,10 @@ class UnrealmedResourceAudit implements DoctorAudit
         $findings[] = Finding::pass(
             self::CHECK_CENSUS,
             sprintf(
-                '%d framed resource%s across %d realm%s (%s): %d realmed, %d reachable through no realm.',
-                count($framed),
-                count($framed) === 1 ? '' : 's',
+                '%d addressable resource%s (%d presented) across %d realm%s (%s): %d realmed, %d reachable through no realm.',
+                count($addressable),
+                count($addressable) === 1 ? '' : 's',
+                count(array_filter($addressable, fn (ParticleResource $resource) => $resource->isPresented())),
                 count($realms),
                 count($realms) === 1 ? '' : 's',
                 implode(', ', $realms),
@@ -423,9 +431,9 @@ class UnrealmedResourceAudit implements DoctorAudit
     /**
      * The mapped keys that no registered resource claims, `realm => [keys]`, empty realms omitted.
      *
-     * Reads EVERY registered key, framed or not: a REST-only resource is a perfectly legitimate member
+     * Reads EVERY registered key, typed or not: a REST-only resource is a perfectly legitimate member
      * of a realm ({@see ParticleResourceRegistry::keysForRealm()}'s first documented property), so
-     * narrowing this to the framed set would report every REST-only member as a phantom.
+     * narrowing this to the addressable set would report every REST-only member as a phantom.
      *
      * @return array<string, list<string>>
      */

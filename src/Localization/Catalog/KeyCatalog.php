@@ -30,7 +30,7 @@ use Throwable;
 /**
  * Every key a host can emit, with its English (localization 12; story 24). Read from the BOOTED host:
  *
- * - **derived**, from declarations: each framed resource's `label` and `singular`; each action affordance's `label`;
+ * - **derived**, from declarations: each presented resource's `label` and `singular`; each action affordance's `label`;
  *   every Data class and enum reachable from a particle (a class's `title` and `description`, each property's `title`,
  *   `description` and per-context `label`, an enum's `title` and case labels); and the coded-error enums family source
  *   declares (each case's `message`);
@@ -42,7 +42,7 @@ use Throwable;
 final class KeyCatalog
 {
     /** What every command and audit over this catalog read (ticket 12, done-when: each says its population). */
-    public const POPULATION = 'Two populations. PHP-emitted: framed resources and their actions, Data classes and enums '
+    public const POPULATION = 'Two populations. PHP-emitted: presented resources and their actions, Data classes and enums '
         .'reachable from a particle, coded-error enums in family source, realm labels, nav section labels, beam\'s brand copy, '
         .'and the explicit keys in family and host lang/en files. CLIENT (localization 16): every admitted key of the host\'s '
         .'discovered client catalog (resources/beam/messages.json) with its English default, JS-only packages included; a '
@@ -209,7 +209,7 @@ final class KeyCatalog
     {
         $entries = [];
         foreach ($this->resources->all() as $resource) {
-            if (! $resource->isFramed()) {
+            if (! $resource->isPresented()) {
                 continue;
             }
             $prefix = $this->frameText->prefixFor($this->resources->registrantOf($resource->key), is_string($resource->data) ? $resource->data : null);

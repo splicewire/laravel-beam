@@ -211,7 +211,7 @@ class ParticleResourceRegistryTest extends TestCase
         $registry = new ParticleResourceRegistry;
         $registry->registerClass(FixtureFramedParticleResource::class);
 
-        $this->assertTrue($registry->hasFramedResource('framed-particle'));
+        $this->assertTrue($registry->hasPresentedResource('framed-particle'));
 
         $def = $registry->definition('framed-particle');
         $this->assertSame('framed-particle', $def->key);
@@ -226,7 +226,7 @@ class ParticleResourceRegistryTest extends TestCase
         // still gives it a direct Frame resource projection.
         $registry->registerClass(FixtureRestOnlyParticleResource::class);
 
-        $this->assertFalse($registry->hasFramedResource('rest-only'), 'it is not a presentation resource');
+        $this->assertFalse($registry->hasPresentedResource('rest-only'), 'it is not a presentation resource');
         $this->assertTrue($registry->hasReadableResource('rest-only'), 'its typed read remains addressable');
         $this->assertSame([], $registry->definitions(), 'it never appears in the served manifest');
         $this->assertSame('rest-only', $registry->definition('rest-only')->key);
@@ -240,7 +240,7 @@ class ParticleResourceRegistryTest extends TestCase
 
         $manifest = $registry->definitions();
 
-        $this->assertCount(1, $manifest, 'only the framed resource is served');
+        $this->assertCount(1, $manifest, 'only the presented resource is served');
         $this->assertSame('framed-particle', $manifest[0]->key);
     }
 
@@ -262,7 +262,7 @@ class ParticleResourceRegistryTest extends TestCase
             editable: false,
         ));
 
-        $this->assertTrue($registry->hasFramedResource('union-admin'));
+        $this->assertTrue($registry->hasPresentedResource('union-admin'));
 
         $def = $registry->definition('union-admin');
         $this->assertFalse($def->creatable);
@@ -328,7 +328,7 @@ class ParticleResourceRegistryTest extends TestCase
         $registry->loadRealmMap(['tenant' => ['widgets']]);
 
         // No label ⇒ not in the presentation projection, but still a typed member of the realm.
-        $registry->register($this->declaration('widgets', framed: false));
+        $registry->register($this->declaration('widgets', presented: false));
 
         $this->assertSame([], array_map(fn ($d) => $d->key, $registry->definitions('tenant')));
         $this->assertSame(['widgets'], $registry->keysForRealm('tenant'));
@@ -370,13 +370,13 @@ class ParticleResourceRegistryTest extends TestCase
         $this->assertSame([], $registry->keysForRealm('nowhere'));
     }
 
-    private function declaration(string $key, bool $framed = true): ParticleResourceRuntime
+    private function declaration(string $key, bool $presented = true): ParticleResourceRuntime
     {
         return new ParticleResourceRuntime(
             key: $key,
             backing: 'App\\Models\\Widget',
             data: WidgetGateData::class,
-            label: $framed ? ucfirst($key) : '',
+            label: $presented ? ucfirst($key) : '',
         );
     }
 

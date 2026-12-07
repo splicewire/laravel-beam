@@ -2,14 +2,12 @@
 
 namespace Splicewire\Beam\Frame;
 
-use Illuminate\Routing\Route;
 use Rushing\Popcorn\Registries\Authorizer;
 use Rushing\Popcorn\Registries\Gated;
 use Rushing\Popcorn\Registries\RecordsRegistrants;
 use Rushing\Popcorn\Registries\Registry;
 use Rushing\Popcorn\Registries\RegistryKey;
 use Schemastud\Frame\Contracts\ResourceRegistry;
-use Schemastud\Frame\Http\Controllers\FrameManifestController;
 use Schemastud\Frame\Registry\CompositeResourceRegistry;
 use Schemastud\Frame\Registry\ResourceDefinition;
 use Splicewire\Beam\Particle\ParticleResourceRegistry;
@@ -23,7 +21,7 @@ use Splicewire\Beam\Particle\ParticleResourceRegistry;
  *
  * No storage, no logic, no state of its own — every call passes straight through to
  * {@see ParticleResourceRegistry::hasReadableResource()}/{@see ParticleResourceRegistry::definition()}/
- * {@see ParticleResourceRegistry::definitions()}. Replaces the retired `AdminResourceRegistry`, which
+ * {@see ParticleResourceRegistry::addressableDefinitions()}. Replaces the retired `AdminResourceRegistry`, which
  * carried its OWN parallel `$declarations` store (the thing that made a resource need registering twice —
  * once here, once there); this adapter carries nothing.
  *
@@ -41,9 +39,8 @@ use Splicewire\Beam\Particle\ParticleResourceRegistry;
  *   declarations. `resolve()` hands back what is stored, exactly as it does when beam's own registry is
  *   read directly; two objects answering one key must not disagree about what is under it.
  * - The **port** half is the PROJECTION — `get()`/`find()` resolve typed declarations through `definition()`;
- *   `all()` uses the current realm's typed access population only while Frame builds a realm manifest;
- *   incidental enumeration and navigation remain the presentation-only `definitions()` projection.
- *   Direct access projection and navigation enumeration are deliberately separate.
+ *   `all($realm)` is the addressable typed set for the realm its caller names, never one read off the
+ *   request (herd-frame-convergence 17 Q1b). Presentation is the caller's `isPresented()` filter.
  *
  * So this class declares **no `#[IsRegistry]`**. It owns no keyspace: every entry it can answer for is
  * already addressable at `beam.particle.resources`, and a second root over the same entries would be
@@ -164,19 +161,13 @@ class ParticleResourceRegistryAdapter implements Gated, RecordsRegistrants, Reso
     }
 
     /**
+     * The addressable typed set for the realm the caller names: `null` is realm-neutral, a named realm
+     * is that realm's members with that realm's metadata. Explicit and request-independent.
+     *
      * @return list<ResourceDefinition>
      */
-    public function all(): array
+    public function all(?string $realm = null): array
     {
-        // A mounted realm is part of the manifest's route contract. Include typed, unpresented resources
-        // in that realm so Frame can discover them; FrameManifestController's ResourceAccessGate still
-        // filters by the current actor. Unscoped manifests retain the presentation-only catalog.
-        $route = request()->route();
-        $isManifest = $route instanceof Route
-            && is_a($route->getControllerClass(), FrameManifestController::class, true);
-        $realm = $isManifest ? $route->parameter('realm') : null;
-        $realm = is_string($realm) && $realm !== '' ? $realm : null;
-
-        return $this->registry->accessDefinitions($realm);
+        return $this->registry->addressableDefinitions($realm);
     }
 }

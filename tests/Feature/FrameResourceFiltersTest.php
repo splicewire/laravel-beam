@@ -96,7 +96,7 @@ class FrameResourceFiltersTest extends TestCase
         $saved = $registry->get('saved-filters');
         $this->assertSame(SavedFilter::class, $saved->model);
         $this->assertSame(SavedFilterData::class, $saved->data);
-        // Ticket 17: framed by its label (so it stays in the manifest), placed in no section (so never in nav).
+        // Ticket 17: presented by its label (so it stays in the manifest), placed in no section (so never in nav).
         $this->assertSame('Saved filters', $saved->nav->label);
         $this->assertNull($saved->nav->section);
         $this->assertInstanceOf(SavedFilterResourceHandler::class, app(FrameResourceHandlerResolver::class)->handlerFor('saved-filters'));
@@ -494,7 +494,7 @@ class FrameResourceFiltersTest extends TestCase
         // Ticket 17: there is no REST-only opt-out, so a readable but unlabelled resource is served by Frame.
         app(ParticleResourceRegistry::class)->register(new ParticleResource(key: 'consumer', backing: FilterRecord::class, data: ResourceFilterData::class));
         DataFilter::registry()->registerDefinition(new FilterDefinition('consumer', ResourceFilterData::class, ResourceFilterQuery::class, FilterRecord::class));
-        $this->assertFalse(app(ParticleResourceRegistry::class)->hasFramedResource('consumer'), 'unlabelled: never navigable');
+        $this->assertFalse(app(ParticleResourceRegistry::class)->hasPresentedResource('consumer'), 'unlabelled: never navigable');
         $this->getJson('frame/resources/consumer/filters/schema')->assertOk()->assertJsonPath('savedViewsResource', 'saved-filters');
         $this->getJson('frame/resources/papers/filters/schema')->assertOk();
     }

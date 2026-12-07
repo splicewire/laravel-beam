@@ -526,7 +526,7 @@ class ResourceRegistryBackingTest extends TestCase
             label: 'Probe',
             realms: [],
             section: null,
-            framed: true,
+            presented: true,
             backing: RegistryFeedBacking::class,
             model: null,
             handler: null,

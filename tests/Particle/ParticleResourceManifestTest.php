@@ -12,7 +12,7 @@ use Splicewire\Beam\Tests\TestCase;
 
 /**
  * RDU-01 — {@see ParticleResource} now carries the manifest fields (previously on a separate
- * admin-resource subtype, deleted in RDU-07), knows whether it is {@see ParticleResource::isFramed() framed}, and projects
+ * admin-resource subtype, deleted in RDU-07), knows whether it is {@see ParticleResource::isPresented() presented}, and projects
  * into Frame's agnostic {@see ResourceDefinition}. The `$realm` param on the projection is accepted but
  * ignored for now (identical output for every realm).
  */
@@ -52,21 +52,21 @@ class ParticleResourceManifestTest extends TestCase
 
     public function test_a_labelled_resource_is_framed_and_a_bare_one_is_not(): void
     {
-        $framed = new ParticleResource(key: 'w', backing: 'App\\Models\\Widget', data: WidgetGateData::class, label: 'Widgets');
+        $presented = new ParticleResource(key: 'w', backing: 'App\\Models\\Widget', data: WidgetGateData::class, label: 'Widgets');
         $bare = new ParticleResource(key: 'w', backing: 'App\\Models\\Widget');
 
-        $this->assertTrue($framed->isFramed());
-        $this->assertFalse($bare->isFramed());
+        $this->assertTrue($presented->isPresented());
+        $this->assertFalse($bare->isPresented());
     }
 
     public function test_framing_is_exactly_a_non_empty_label_with_no_override(): void
     {
-        // Ticket 17 removed the `frame` switch: a typed resource is framed iff it is labelled.
+        // Ticket 17 removed the `frame` switch: a typed resource is presented iff it is labelled.
         $labelled = new ParticleResource(key: 'w', backing: 'App\\Models\\Widget', data: WidgetGateData::class, label: 'Widgets');
         $typedButBare = new ParticleResource(key: 'w', backing: 'App\\Models\\Widget', data: WidgetGateData::class);
 
-        $this->assertTrue($labelled->isFramed());
-        $this->assertFalse($typedButBare->isFramed());
+        $this->assertTrue($labelled->isPresented());
+        $this->assertFalse($typedButBare->isPresented());
         $this->assertFalse(property_exists(ParticleResource::class, 'frame'));
     }
 
@@ -113,11 +113,11 @@ class ParticleResourceManifestTest extends TestCase
         $resource = new ParticleResource(
             key: 'widgets',
             backing: 'App\\Models\\Widget',
-            label: 'Widgets', // framed, but no data
+            label: 'Widgets', // presented, but no data
         );
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('framed but has no read Data class');
+        $this->expectExceptionMessage('presented but has no read Data class');
 
         $resource->toResourceDefinition();
     }

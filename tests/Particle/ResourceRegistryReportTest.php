@@ -50,7 +50,7 @@ class ResourceRegistryReportTest extends TestCase
         $this->assertSame(['operator', 'tenant'], $row->realms);
         $this->assertSame('operator', $row->section);
         $this->assertSame('widgets.manage', $row->policy);
-        $this->assertTrue($row->framed);
+        $this->assertTrue($row->presented);
         $this->assertSame('App\\Models\\Widget', $row->model);
     }
 
@@ -67,7 +67,7 @@ class ResourceRegistryReportTest extends TestCase
         $row = $this->only($registry);
 
         $this->assertNull($row->section);
-        $this->assertFalse($row->framed);
+        $this->assertFalse($row->presented);
     }
 
     /**

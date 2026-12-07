@@ -73,9 +73,11 @@ use Splicewire\Beam\Write\Contracts\MapsToModelAttributes;
  * {@see toResourceDefinition()}. These were previously carried by a separate admin-resource subtype,
  * which has since been merged up into this one class and deleted (RDU-01, RDU-07).
  *
- * A resource is **framed** — i.e. it lights up the `@schemastud/frame` editor in addition to REST — when
- * {@see isFramed()} is true, which is exactly a non-empty {@see $label}; there is no separate switch. A
- * REST-only surface leaves `label` empty; it stays a plain particle resource. Beam depends
+ * Two Frame facts, never one (herd-frame-convergence 17): a resource is **addressable** when it declares a read
+ * {@see $data} shape ({@see ParticleResourceRegistry::hasAddressableResource()}), and **presented** — shown by
+ * navigation, a dashboard or a console — when {@see isPresented()} is true, which is exactly a non-empty
+ * {@see $label}; there is no separate switch. An unlabelled typed resource is addressable and not presented; a
+ * DTO-less resource is neither, and stays a plain REST particle resource. Beam depends
  * DOWN on frame (ADR-0156), so this class may reference `Schemastud\Frame\*` directly.
  *
  * @api
@@ -149,9 +151,9 @@ class ParticleResource implements HasRegistryKey
      *                                                                            the population boundary used to resolve operation subjects when list admission is stricter than the operation's own authority. null (default) reuses the full `$scope` and therefore fails closed. Declare this only to split actor-relative list admission from tenant, owner, visibility or resource-identity predicates; those boundary predicates must remain here.
      *
      * The remaining params are the optional editor/**manifest** concerns — a resource that declares a
-     * non-empty {@see $label} is {@see isFramed() framed} and projects into Frame via
+     * non-empty {@see $label} is {@see isPresented() presented} and projects into Frame via
      * {@see toResourceDefinition()}. A REST-only resource leaves them at their defaults.
-     * @param  string  $label  nav label; a non-empty label marks the resource {@see isFramed() framed} (navigable)
+     * @param  string  $label  nav label; a non-empty label marks the resource {@see isPresented() presented} (navigable)
      * @param  FormMode  $form  per-resource default form mode
      * @param  class-string|null  $editData  rare escape-hatch edit DTO (input-shape divergence)
      * @param  string|null  $policy  ability/policy key the injected can() resolves against
@@ -185,7 +187,7 @@ class ParticleResource implements HasRegistryKey
      * @param  bool|null  $deletable  whether Frame destroy is allowed, INDEPENDENT of $readOnly (ADR-0156 §83 delete-independent widening) — for a prune-but-not-create/edit list. null (default) follows the create gate (`!$readOnly`); an explicit true opens destroy on an otherwise not-creatable resource.
      * @param  bool|null  $editable  whether Frame update (in-place edit) is allowed, INDEPENDENT of $readOnly (ADR-0156 §83 edit-independent widening) — for a create-and-delete-but-not-edit resource (e.g. invitations). null (default) follows the create gate (`!$readOnly`); an explicit false closes in-place edit on an otherwise creatable resource.
      * @param  bool  $showable  whether Frame serves a per-record detail (`records/{id}`, show), INDEPENDENT of $readOnly and $editable (F04 show-independent widening) — so a `readOnly` INSPECT resource (e.g. `operator-customers`) still exposes a detail view even though it 405s store/update/destroy. Defaults true (readable ⇒ showable); set false to make a resource genuinely list-only (no detail route).
-     * @param  string  $singularLabel  display SINGULAR for docs/titles, for the mass/irregular nouns the inflector mangles (`media` singularizes to "Medium"; declaring `singularLabel: 'Media'` titles the download op "Media Download"). Empty (default) ⇒ inflect from the label/key as before. Display-only: carries NO framing/nav semantics ({@see isFramed()} still reads {@see $label} alone).
+     * @param  string  $singularLabel  display SINGULAR for docs/titles, for the mass/irregular nouns the inflector mangles (`media` singularizes to "Medium"; declaring `singularLabel: 'Media'` titles the download op "Media Download"). Empty (default) ⇒ inflect from the label/key as before. Display-only: carries NO framing/nav semantics ({@see isPresented()} still reads {@see $label} alone).
      * @param  string|null  $routeKey  the column the `{id}` path segment resolves against for
      *                                 `show`/`update`/`destroy` — a **declared route key**, the resource
      *                                 saying how it is NAMED (never where it is hung; that is the mount's
@@ -492,14 +494,16 @@ class ParticleResource implements HasRegistryKey
     }
 
     /**
-     * Is this resource **framed** — i.e. does it light up the `@schemastud/frame` editor (nav + edit
-     * surface via {@see toResourceDefinition()}) in addition to the REST transport?
+     * Is this resource **presented** — does a presentation surface (navigation, a dashboard, a console) show
+     * it? The same predicate, by the same name, as Frame's {@see ResourceDefinition::isPresented()}
+     * (herd-frame-convergence 17 Q2).
      *
-     * A resource is framed iff it declares a non-empty {@see $label}: a navigable resource has a name to
-     * show. There is no override. Framing governs navigation only; whether Frame serves the resource's
-     * routes follows readability ({@see ParticleResourceRegistry::hasAddressableResource()}).
+     * A resource is presented iff it declares a non-empty {@see $label}: a presented resource has a name to
+     * show. There is no override. Presentation governs display only; whether Frame serves the resource
+     * follows readability ({@see ParticleResourceRegistry::hasAddressableResource()}), and who may reach it is
+     * the access gate's question.
      */
-    public function isFramed(): bool
+    public function isPresented(): bool
     {
         return $this->label !== '';
     }
@@ -528,9 +532,9 @@ class ParticleResource implements HasRegistryKey
      */
     public function toResourceDefinition(?string $realm = null): ResourceDefinition
     {
-        if ($this->isFramed() && $this->data === null) {
+        if ($this->isPresented() && $this->data === null) {
             throw new RuntimeException(
-                "ParticleResource [{$this->key}] is framed but has no read Data class; a framed resource must declare one (the SchemaDataResolver fallback was removed by ADR-0156)."
+                "ParticleResource [{$this->key}] is presented but has no read Data class; a presented resource must declare one (the SchemaDataResolver fallback was removed by ADR-0156)."
             );
         }
 

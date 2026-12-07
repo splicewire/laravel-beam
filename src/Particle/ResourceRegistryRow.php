@@ -35,7 +35,8 @@ class ResourceRegistryRow
         public string $label,
         public array $realms,
         public ?string $section,
-        public bool $framed,
+        /** Shown by navigation, dashboards and consoles: it declared a nav label (herd-frame-convergence 17 Q2). Says nothing about whether it is addressable. */
+        public bool $presented,
         public string $backing,
         public ?string $model,
         public ?string $handler,
@@ -133,7 +134,7 @@ class ResourceRegistryRow
             'label' => $this->label,
             'realms' => $this->realms,
             'section' => $this->section,
-            'framed' => $this->framed,
+            'presented' => $this->presented,
             'backing' => $this->backing,
             'model' => $this->model,
             'handler' => $this->handler,

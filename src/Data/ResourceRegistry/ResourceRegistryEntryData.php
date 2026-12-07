@@ -53,7 +53,7 @@ class ResourceRegistryEntryData extends BeamData
         #[Column(label: 'Section', sort: 2)]
         public ?string $section,
         public array $realms,
-        public bool $framed,
+        public bool $presented,
         /** The model FQCN, or null when the backing backs no single model. */
         public ?string $model,
         /** The model's short class name, or null. */
@@ -97,7 +97,7 @@ class ResourceRegistryEntryData extends BeamData
             label: $row->label,
             section: $row->section,
             realms: $row->realms,
-            framed: $row->framed,
+            presented: $row->presented,
             model: $row->model,
             modelName: $row->model === null ? null : self::shortName($row->model),
             backing: $row->backing,

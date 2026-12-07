@@ -101,10 +101,18 @@ class ResourceReadGuard
      * class-string `policy` (the model-backed idiom, `UserPolicy::class`) is a policy, never an ability, and asked as one
      * it would refuse everyone. A model-less declaration uses this same ability string as its read gate; every handler
      * path must ask it again after the socket admission rather than treating the missing model as a missing decision.
+     *
+     * `$declared` is the ability as a caller already holds it, when that is not the declaration's own: a realm-projected
+     * frame definition whose overlay sets `policy` ({@see ResourceVisibility::readable()}, herd-frame-convergence 17
+     * Q1b). Null reads the declaration's `policy`, as every other caller does.
      */
-    public function declaredReadAbility(ParticleResource $resource, ?string $realm = null, ?Request $request = null): ?string
-    {
-        $ability = (string) $resource->policy;
+    public function declaredReadAbility(
+        ParticleResource $resource,
+        ?string $realm = null,
+        ?Request $request = null,
+        ?string $declared = null,
+    ): ?string {
+        $ability = $declared ?? (string) $resource->policy;
 
         if ($ability === '' || class_exists($ability)) {
             return null;

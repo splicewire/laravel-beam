@@ -381,7 +381,7 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
     /**
      * Register a {@see ParticleResource} DECLARATION — the canonical stored form, addressable through
      * {@see get()} and, when it has a read Data shape, Frame's direct resource projection
-     * ({@see definition()}). Presentation eligibility ({@see ParticleResource::isFramed()}) separately
+     * ({@see definition()}). Presentation eligibility ({@see ParticleResource::isPresented()}) separately
      * controls enumeration in Frame's manifest ({@see definitions()}). Last-wins by key.
      *
      * ## Two spellings, one method (registry-kernel ticket 53)
@@ -636,7 +636,7 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
 
     /**
      * Whether `$key` has a declared read Data shape that can be projected through Frame.
-     * Presentation eligibility is separate: {@see ParticleResource::isFramed()} controls navigation, not
+     * Presentation eligibility is separate: {@see ParticleResource::isPresented()} controls navigation, not
      * whether an authorized caller can address the typed resource.
      */
     public function hasReadableResource(string $key): bool
@@ -651,7 +651,7 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
      * ({@see hasReadableResource()}). Frame membership follows readability alone; there is no REST-only
      * opt-out (herd-frame-convergence ticket 17 removed the `frame` switch). Who may read is
      * authorization's question, answered per request by the resource's read policy, never here. This is
-     * wider than {@see hasFramedResource()}, which also requires a nav label: an unlabelled typed
+     * wider than {@see hasPresentedResource()}, which also requires a nav label: an unlabelled typed
      * resource is addressable but not navigable.
      */
     public function hasAddressableResource(string $key): bool
@@ -663,7 +663,7 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
      * Whether `$key` is eligible for Frame presentation — false for an unknown key and for a typed
      * resource that has no navigation metadata.
      */
-    public function hasFramedResource(string $key): bool
+    public function hasPresentedResource(string $key): bool
     {
         $resource = $this->lookup($key);
 
@@ -671,7 +671,7 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
             return false;
         }
 
-        return $resource->isFramed();
+        return $resource->isPresented();
     }
 
     /**
@@ -770,7 +770,7 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
 
     /**
      * The served manifest: flat sibling entries, insertion order — each DECLARATION projected into a
-     * {@see ResourceDefinition}. `$realm === null` ⇒ every framed resource, unfiltered (a REST/tooling
+     * {@see ResourceDefinition}. `$realm === null` ⇒ every presented resource, unfiltered (a REST/tooling
      * caller that wants the whole catalog); a non-null realm additionally filters to resources whose
      * membership ({@see register()}'s `$realms`, falling back to {@see loadRealmMap()}) includes it — the
      * confinement `App\Http\Controllers\Api\Frame\FrameManifestController` used to do itself, post-hoc, by
@@ -788,7 +788,7 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
             // This is the served manifest/presentation projection. Addressable typed resources are
             // resolved one-at-a-time by definition(); enumerating them here would give every
             // registered resource a navigation/manifest seat.
-            if (! $resource->isFramed()) {
+            if (! $resource->isPresented()) {
                 continue;
             }
 
@@ -803,30 +803,30 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
     }
 
     /**
-     * Project the typed resources a realm-scoped Frame manifest may consider for access.
+     * The ADDRESSABLE projection Frame's `ResourceRegistry::all($realm)` port serves
+     * (herd-frame-convergence 17 Q1b): every typed resource ({@see hasAddressableResource()}), presented
+     * or not.
      *
-     * A realm-scoped resource manifest is not a navigation tree: typed resources without presentation
-     * metadata still need to be discoverable to the Frame client, while their declarations must not
-     * manufacture a nav leaf. The manifest controller applies the actor's {@see ResourceAccessGate}
-     * decision after this realm-membership projection. With no mounted realm, preserve the historical
-     * presentation-only manifest so an unscoped route cannot accidentally advertise every user resource.
+     * - `$realm === null`: the realm-neutral projection, every typed resource with neutral metadata.
+     * - A named realm: that realm's members only, each projected with that realm's own label, actions and
+     *   ability overrides ({@see project()}).
+     *
+     * It decides neither reach nor presentation. The actor's reach is `ResourceAccessGate`'s, asked at
+     * the request boundary; whether a surface shows a resource is {@see ResourceDefinition::isPresented()}'s,
+     * asked by the surface. {@see definitions()} is the presentation projection beside it.
      *
      * @return list<ResourceDefinition>
      */
-    public function accessDefinitions(?string $realm = null): array
+    public function addressableDefinitions(?string $realm = null): array
     {
         $projection = [];
 
         foreach ($this->all() as $resource) {
-            if (! is_string($resource->data) || $resource->data === '') {
+            if (! $this->hasAddressableResource($resource->key)) {
                 continue;
             }
 
-            if ($realm === null) {
-                if (! $resource->isFramed()) {
-                    continue;
-                }
-            } elseif (! in_array($realm, $this->realmsFor($resource->key), true)) {
+            if ($realm !== null && ! in_array($realm, $this->realmsFor($resource->key), true)) {
                 continue;
             }
 
@@ -887,8 +887,8 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
      *
      * Three properties, each load-bearing rather than incidental:
      *
-     * - **No `isFramed()` filter.** {@see definitions()} skips non-framed resources because a manifest is a
-     *   nav/editor surface; membership is not. The host's CRUD gate confines keys that need not be framed
+     * - **No `isPresented()` filter.** {@see definitions()} skips unpresented resources because it is a
+     *   nav/editor surface; membership is not. The host's CRUD gate confines keys that need not be presented
      *   at all, and conflating the two would silently 404 every REST-only member of a realm.
      * - **Iterates {@see all()}, not the realm map.** The map is raw config and can name a key nothing ever
      *   registered; this returns the intersection, so a typo in host config stops being a resource the gate

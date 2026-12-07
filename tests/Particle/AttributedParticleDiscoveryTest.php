@@ -92,7 +92,7 @@ class AttributedParticleDiscoveryTest extends TestCase
         $this->assertSame('widgets.index', $resource->routeName);
         $this->assertSame(ResourceLayout::MasterDetail, $resource->layout);
         $this->assertTrue($resource->readOnly);
-        $this->assertTrue($resource->isFramed(), 'a labelled resource is framed');
+        $this->assertTrue($resource->isPresented(), 'a labelled resource is presented');
     }
 
     public function test_a_form_mode_enum_is_preserved_in_the_runtime_declaration(): void

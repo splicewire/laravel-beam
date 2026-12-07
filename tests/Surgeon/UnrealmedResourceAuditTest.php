@@ -13,7 +13,8 @@ use Splicewire\Beam\Surgeon\UnrealmedResourceAudit;
 use Splicewire\Beam\Tests\TestCase;
 
 /**
- * realm-and-floor-reconciliation — the audit that names framed resources belonging to no realm.
+ * realm-and-floor-reconciliation — the audit that names addressable resources belonging to no realm
+ * (herd-frame-convergence 17 Q4 widened it from the presented set: realm membership governs reach, labelled or not).
  *
  * The registry is hand-built here rather than driven through a provider graph, because unlike
  * {@see ListedResourceDisplacementAuditTest} this audit's defect is not produced by boot ORDER: it reads
@@ -33,9 +34,16 @@ class UnrealmedResourceAuditTest extends TestCase
         return new ParticleResourceRegistry;
     }
 
-    private function framed(string $key): ParticleResource
+    /** Typed and labelled: addressable and presented. */
+    private function presented(string $key): ParticleResource
     {
-        return new ParticleResource(key: $key, backing: 'Acme\\Widgets\\'.ucfirst($key), label: ucfirst($key));
+        return new ParticleResource(key: $key, backing: 'Acme\\Widgets\\'.ucfirst($key), data: 'Acme\\Data\\'.ucfirst($key).'Data', label: ucfirst($key));
+    }
+
+    /** Typed, no nav label: addressable, not presented. */
+    private function unlabelled(string $key): ParticleResource
+    {
+        return new ParticleResource(key: $key, backing: 'Acme\\Widgets\\'.ucfirst($key), data: 'Acme\\Data\\'.ucfirst($key).'Data');
     }
 
     private function restOnly(string $key): ParticleResource
@@ -63,8 +71,8 @@ class UnrealmedResourceAuditTest extends TestCase
         config()->set('frame.realms', ['tenant' => ['songs']]);
 
         $registry = $this->registry()->loadRealmMap(['tenant' => ['songs']]);
-        $registry->register($this->framed('songs'));
-        $registry->register($this->framed('steering-profiles'));
+        $registry->register($this->presented('songs'));
+        $registry->register($this->presented('steering-profiles'));
 
         $warnings = $this->of((new UnrealmedResourceAudit($registry))->run(), UnrealmedResourceAudit::CHECK_UNREALMED);
 
@@ -81,7 +89,7 @@ class UnrealmedResourceAuditTest extends TestCase
 
         $registry = $this->registry()->loadRealmMap(['tenant' => ['songs']]);
         foreach (['songs', 'teams', 'users', 'open-api-specs'] as $key) {
-            $registry->register($this->framed($key));
+            $registry->register($this->presented($key));
         }
 
         $details = array_map(
@@ -104,7 +112,7 @@ class UnrealmedResourceAuditTest extends TestCase
         config()->set('frame.realms', ['tenant' => ['songs'], 'operator' => ['songs']]);
 
         $registry = $this->registry()->loadRealmMap(['tenant' => ['songs'], 'operator' => ['songs']]);
-        $registry->register($this->framed('songs'));
+        $registry->register($this->presented('songs'));
         $registry->register(new ParticleResource(
             key: 'teams',
             backing: 'Acme\\Widgets\\Team',
@@ -122,7 +130,7 @@ class UnrealmedResourceAuditTest extends TestCase
     // ── the skip branch, which is what keeps this out of 19 of 20 hosts ─────────────────────────────
 
     /**
-     * ⚠️ The measured reason this branch exists. `~/Herd/tower` registers 33 framed resources and
+     * ⚠️ The measured reason this branch exists. `~/Herd/tower` registers 33 presented resources and
      * declares no realms; without the gate this audit reports 33 warnings there about a mechanism the
      * host does not use. A host that declares no membership on either rung has nothing to be outside of.
      */
@@ -132,7 +140,7 @@ class UnrealmedResourceAuditTest extends TestCase
 
         $registry = $this->registry();
         foreach (['songs', 'teams', 'users'] as $key) {
-            $registry->register($this->framed($key));
+            $registry->register($this->presented($key));
         }
 
         $findings = $this->of((new UnrealmedResourceAudit($registry))->run(), UnrealmedResourceAudit::CHECK_CENSUS);
@@ -140,7 +148,7 @@ class UnrealmedResourceAuditTest extends TestCase
         $this->assertCount(1, $findings);
         $this->assertSame(DoctorStatus::Pass, $findings[0]->status);
         $this->assertStringContainsString('no realm membership on either rung', $findings[0]->detail);
-        $this->assertStringContainsString('3 framed resources', $findings[0]->detail);
+        $this->assertStringContainsString('3 addressable resources', $findings[0]->detail);
     }
 
     /**
@@ -153,8 +161,8 @@ class UnrealmedResourceAuditTest extends TestCase
         config()->set('frame.realms', []);
 
         $registry = $this->registry();
-        $registry->register($this->framed('songs'), ['tenant']);
-        $registry->register($this->framed('teams'));
+        $registry->register($this->presented('songs'), ['tenant']);
+        $registry->register($this->presented('teams'));
 
         $warnings = $this->of((new UnrealmedResourceAudit($registry))->run(), UnrealmedResourceAudit::CHECK_UNREALMED);
 
@@ -162,7 +170,7 @@ class UnrealmedResourceAuditTest extends TestCase
         $this->assertStringContainsString('[teams]', $warnings[0]->detail);
     }
 
-    public function test_a_host_with_no_framed_resources_names_that_empty_population_too(): void
+    public function test_a_host_with_no_addressable_resources_names_that_empty_population_too(): void
     {
         config()->set('frame.realms', ['tenant' => ['songs']]);
 
@@ -173,11 +181,11 @@ class UnrealmedResourceAuditTest extends TestCase
 
         $this->assertCount(1, $findings);
         $this->assertSame(DoctorStatus::Pass, $findings[0]->status);
-        $this->assertStringContainsString('No framed particle resources', $findings[0]->detail);
+        $this->assertStringContainsString('No addressable particle resources', $findings[0]->detail);
     }
 
     /**
-     * A REST-only resource has no manifest projection to be filtered out of, so it is out of population —
+     * A DTO-less (REST-only) resource has no Frame projection for a realm to admit, so it is out of population —
      * otherwise this audit would double its row count with a different consequence attached.
      */
     public function test_a_rest_only_resource_is_not_reported(): void
@@ -185,12 +193,41 @@ class UnrealmedResourceAuditTest extends TestCase
         config()->set('frame.realms', ['tenant' => ['songs']]);
 
         $registry = $this->registry()->loadRealmMap(['tenant' => ['songs']]);
-        $registry->register($this->framed('songs'));
+        $registry->register($this->presented('songs'));
         $registry->register($this->restOnly('audit-events'));
 
         $findings = (new UnrealmedResourceAudit($registry))->run();
 
         $this->assertSame([], $this->of($findings, UnrealmedResourceAudit::CHECK_UNREALMED));
+    }
+
+    /**
+     * herd-frame-convergence 17 Q4: an unlabelled TYPED resource is addressable, so a realm manifest lists it
+     * when its realm admits it — and one in no realm is unreachable exactly like a labelled one. The presented
+     * filter this audit used to apply hid it. The finding says which kind it is; the DTO-less resource beside
+     * it is the control that stays out.
+     */
+    public function test_an_unlabelled_typed_resource_in_no_realm_is_reported_as_addressable_not_presented(): void
+    {
+        config()->set('frame.realms', ['tenant' => ['songs']]);
+
+        $registry = $this->registry()->loadRealmMap(['tenant' => ['songs']]);
+        $registry->register($this->presented('songs'));
+        $registry->register($this->unlabelled('ledgers'));
+        $registry->register($this->restOnly('audit-events'));
+
+        $findings = (new UnrealmedResourceAudit($registry))->run();
+        $warnings = $this->of($findings, UnrealmedResourceAudit::CHECK_UNREALMED);
+
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString('[ledgers]', $warnings[0]->detail);
+        $this->assertStringContainsString('Acme\\Data\\LedgersData', $warnings[0]->detail);
+        $this->assertStringContainsString('addressable resource (not presented)', $warnings[0]->detail);
+        $this->assertStringNotContainsString('[audit-events]', $warnings[0]->detail);
+
+        $census = $this->of($findings, UnrealmedResourceAudit::CHECK_CENSUS);
+        $this->assertStringContainsString('2 addressable resources (1 presented)', $census[0]->detail);
+        $this->assertStringContainsString('1 realmed, 1 reachable through no realm', $census[0]->detail);
     }
 
     // ── computed on read ────────────────────────────────────────────────────────────────────────────
@@ -205,8 +242,8 @@ class UnrealmedResourceAuditTest extends TestCase
         config()->set('frame.realms', ['tenant' => ['songs']]);
 
         $registry = $this->registry()->loadRealmMap(['tenant' => ['songs']]);
-        $registry->register($this->framed('songs'));
-        $registry->register($this->framed('teams'));
+        $registry->register($this->presented('songs'));
+        $registry->register($this->presented('teams'));
 
         $audit = new UnrealmedResourceAudit($registry);
         $this->assertCount(1, $this->of($audit->run(), UnrealmedResourceAudit::CHECK_UNREALMED));
@@ -230,7 +267,7 @@ class UnrealmedResourceAuditTest extends TestCase
         config()->set('frame.realms', ['tenant' => ['songs', 'sngs']]);
 
         $registry = $this->registry()->loadRealmMap(['tenant' => ['songs', 'sngs']]);
-        $registry->register($this->framed('songs'));
+        $registry->register($this->presented('songs'));
 
         $findings = (new UnrealmedResourceAudit($registry))->run();
         $phantom = $this->of($findings, UnrealmedResourceAudit::CHECK_UNREGISTERED);
@@ -246,15 +283,15 @@ class UnrealmedResourceAuditTest extends TestCase
 
     /**
      * A REST-only resource is a legitimate realm member — {@see ParticleResourceRegistry::keysForRealm()}
-     * has no `isFramed()` filter on purpose — so the phantom check reads every registered key, framed or
-     * not. Narrowing it to the framed set would report every REST-only member as a typo.
+     * has no `isPresented()` filter on purpose — so the phantom check reads every registered key, typed or
+     * not. Narrowing it to the addressable set would report every REST-only member as a typo.
      */
     public function test_a_rest_only_member_of_a_realm_is_not_a_phantom(): void
     {
         config()->set('frame.realms', ['tenant' => ['songs', 'audit-events']]);
 
         $registry = $this->registry()->loadRealmMap(['tenant' => ['songs', 'audit-events']]);
-        $registry->register($this->framed('songs'));
+        $registry->register($this->presented('songs'));
         $registry->register($this->restOnly('audit-events'));
 
         $findings = (new UnrealmedResourceAudit($registry))->run();
@@ -275,8 +312,8 @@ class UnrealmedResourceAuditTest extends TestCase
         config()->set('frame.realms', ['tenant' => ['songs', 'sngs']]);
 
         $registry = $this->registry()->loadRealmMap(['tenant' => ['songs', 'sngs']]);
-        $registry->register($this->framed('songs'));
-        $registry->register($this->framed('teams'));
+        $registry->register($this->presented('songs'));
+        $registry->register($this->presented('teams'));
 
         foreach ((new UnrealmedResourceAudit($registry))->run() as $finding) {
             $this->assertNotSame(DoctorStatus::Fail, $finding->status, $finding->check.' must never Fail.');
@@ -297,8 +334,8 @@ class UnrealmedResourceAuditTest extends TestCase
         config()->set('frame.realms', ['tenant' => ['songs']]);
 
         $registry = $this->registry()->loadRealmMap(['tenant' => ['songs']]);
-        $registry->register($this->framed('songs'));
-        $registry->register($this->framed('teams'));
+        $registry->register($this->presented('songs'));
+        $registry->register($this->presented('teams'));
 
         $census = $this->of((new UnrealmedResourceAudit($registry))->run(), UnrealmedResourceAudit::CHECK_CENSUS);
 
@@ -347,8 +384,8 @@ class UnrealmedResourceAuditTest extends TestCase
 
     /**
      * Two of the three live instances (`access-grants`, `view-requests`) are REST-only, and the realm
-     * checks above deliberately exclude the unframed set. Backing is a different fact with a different
-     * population: every registration that names a model, framed or not.
+     * checks above deliberately exclude as DTO-less. Backing is a different fact with a different
+     * population: every registration that names a model, typed or not.
      */
     public function test_the_backing_check_reads_rest_only_resources_too(): void
     {
@@ -376,7 +413,8 @@ class UnrealmedResourceAuditTest extends TestCase
         config()->set('frame.realms', []);
 
         $registry = $this->registry();
-        $registry->register(new ParticleResource(key: 'teams', backing: UnrealmedFixtureTeam::class, label: 'Teams'));
+        // Typed, so it is in the realm census's addressable population (Q4); the backing check needs only the model.
+        $registry->register(new ParticleResource(key: 'teams', backing: UnrealmedFixtureTeam::class, data: 'Acme\\Data\\TeamData', label: 'Teams'));
 
         $audit = new UnrealmedResourceAudit($registry, tableExists: $this->probe(['beam_teams' => false]));
         $findings = $audit->run();

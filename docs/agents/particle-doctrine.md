@@ -278,7 +278,7 @@ imperatively with *"the unified `#[ParticleResource]` attribute is model-require
 $model`, no `$source`)"*. That sentence describes an attribute that no longer exists. Probed at the
 flagship on 2026-08-29 — a throwaway class carrying
 `#[ParticleResource(key: 'probe-members', backing: MembershipSource::class, data: MembershipResourceData::class, readOnly: true, …)]`
-reflected, registered and read back clean, `modelClass()` null, `isFramed()` true. **Both registrations
+reflected, registered and read back clean, `modelClass()` null, `isPresented()` true. **Both registrations
 are declarable by attribute today.** Tower was deliberately left unchanged; this is a recorded finding,
 not a landed migration.
 

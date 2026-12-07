@@ -66,7 +66,7 @@ class DashboardTierAudit implements DoctorAudit
             foreach ($this->resources->keysForRealm($realm) as $key) {
                 $resource = $this->resources->find($key);
 
-                if ($resource === null || ! $resource->isFramed() || RealmDashboard::isKey($key, $realm) || SectionOverview::isKey($key, $realm, $this->sections)) {
+                if ($resource === null || ! $resource->isPresented() || RealmDashboard::isKey($key, $realm) || SectionOverview::isKey($key, $realm, $this->sections)) {
                     continue;
                 }
 
