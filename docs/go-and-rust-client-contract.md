@@ -538,10 +538,16 @@ splicewire/go-connector                      splicewire/rust-connector
                                                tests/conformance/
                                                  table.rs         G  how each method is called
                                                  main.rs, replay.rs  hand-written
+                                               examples/             hand-written
 ```
 
 The Rust replay is built. The Go replay is not: its corpus is the same files at the same path, and its generated
 table and hand-written harness get their names when it is written.
+
+The Rust repository's `examples/` holds programs written against the services it commits. `live_proof.rs` is the one
+program in that repository that calls a server: it is run by hand against a fresh install and never by a test.
+`composer polyglot:rust-client` compiles the examples for the committed model and leaves them out of the copy for any
+other model, because they name services only the committed model has.
 
 `splicewire.go` and `src/lib.rs` are hand-written and thin: they join the runtime and the generated code so a caller
 builds one client. In Go, `splicewire.New(baseURL, opts...)` returns the generated `*api.Client`.

@@ -31,7 +31,8 @@
  * The crate's README and `src/lib.rs` show a caller using the services the crate commits, and `cargo test` compiles
  * those examples. They are written against RustClientModels::COMMITTED, so for any other model the tests run without
  * the doc examples (`cargo test --tests`): the generated code has none of its own, because every fence in a carried
- * description is marked `text`.
+ * description is marked `text`. The crate's `examples/` call the committed model's services too, and
+ * `cargo clippy --all-targets` compiles them, so they are left out of the copy for any other model.
  *
  * It needs `cargo` on the PATH and exits 2 naming the install when it is missing. It never writes to `<crate dir>`
  * except a build directory of its own, `target/splicewire-rust-proof` (under `CARGO_TARGET_DIR` when that is set).
@@ -181,6 +182,10 @@ foreach ($models as $model) {
     $remove($work.'/MANIFEST.json');
     $remove($work.'/'.TableWriter::PATH);
     $remove($work.'/conformance');
+
+    if ($model !== RustClientModels::COMMITTED) {
+        $remove($work.'/examples');
+    }
 
     foreach ($files as $path => $bytes) {
         @mkdir(dirname($work.'/'.$path), 0777, true);
