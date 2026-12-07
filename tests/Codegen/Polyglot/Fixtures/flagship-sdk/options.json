@@ -1,0 +1,1053 @@
+{
+    "base_url": "https://app.splicewire.test",
+    "domains": {
+        "Studio": [
+            "POST /splice/tower/studio/briefs",
+            "POST /splice/tower/studio/ideas",
+            "POST /splice/tower/studio/ideas/{id}/generate-composition"
+        ],
+        "Compositions": [
+            "POST /splice/tower/compositions",
+            "POST /splice/tower/compositions/{id}",
+            "GET /splice/tower/compositions/{id}",
+            "POST /splice/tower/compositions/{id}/generate",
+            "POST /splice/tower/compositions/{id}/render",
+            "POST /splice/tower/compositions/{id}/publish",
+            "GET /splice/tower/compositions/{id}/export",
+            "POST /splice/tower/compositions/{id}/notate",
+            "GET /splice/tower/compositions/{id}/notation",
+            "POST /splice/tower/compositions/{id}/augment",
+            "GET /splice/tower/compositions/{id}/augmentation"
+        ],
+        "Thread": [
+            "POST /splice/tower/threads",
+            "GET /splice/tower/threads",
+            "GET /splice/tower/threads/{id}",
+            "POST /splice/tower/threads/{id}",
+            "DELETE /splice/tower/threads/{id}",
+            "DELETE /splice/tower/threads/{id}/messages",
+            "POST /splice/tower/threads/{id}/completions",
+            "POST /splice/tower/thread-messages/{id}",
+            "DELETE /splice/tower/thread-messages/{id}"
+        ],
+        "Fragments": [
+            "POST /splice/tower/fragments/attach",
+            "POST /splice/tower/fragments/ingest",
+            "GET /splice/tower/ingest-runs/{id}",
+            "GET /splice/tower/fragments/{id}",
+            "POST /splice/tower/fragments/{id}",
+            "DELETE /splice/tower/fragments/{id}",
+            "GET /splice/tower/fragments",
+            "POST /splice/tower/fragments"
+        ],
+        "Intake": [
+            "POST /splice/tower/intake/entities",
+            "POST /api/v1/intake/entities/{entity}/sections/{section}",
+            "GET /splice/tower/intake/entities/{entity}/completeness",
+            "GET /splice/tower/intake/entities/{entity}/runs",
+            "POST /splice/tower/intake/entities/{entity}/reassess",
+            "POST /splice/tower/intake/entities/{entity}/guest-tokens",
+            "GET /api/v1/intake/entities/{entity}/sections/{section}/form",
+            "POST /splice/tower/intake/entities/{entity}/definition"
+        ],
+        "GuestTokens": [
+            "DELETE /splice/tower/guest-tokens/{id}",
+            "GET /api/v1/t/{token}"
+        ],
+        "Schemas": [
+            "POST /beam/schemas",
+            "GET /beam/schemas/{id}",
+            "GET /beam/schemas/{stem}/latest",
+            "GET /beam/schemas/{stem}/versions"
+        ],
+        "TenantBroker": [
+            "POST /api/broker/tenants",
+            "GET /api/v1/broker/tenants/{id}",
+            "GET /api/v1/broker/tenants/{broker}/children"
+        ],
+        "ContextScopes": [
+            "POST /api/context-scopes",
+            "GET /api/context-scopes/{id}",
+            "GET /api/context-scopes"
+        ],
+        "Embeddings": [
+            "POST /splice/tower/embeddings",
+            "GET /splice/tower/embeddings",
+            "GET /splice/tower/embeddings/similar"
+        ],
+        "Tags": [
+            "GET /beam/taxonomy/tags"
+        ],
+        "Models": [
+            "GET /splice/tower/system/models"
+        ],
+        "Media": [
+            "GET /beam/media/{id}/download",
+            "POST /beam/media/{id}/analyze",
+            "POST /beam/media/{id}/separate",
+            "GET /beam/media/{id}/separation",
+            "POST /beam/media/{id}/transcribe",
+            "GET /beam/media/{id}/transcription",
+            "POST /beam/media/{id}/synthesize",
+            "GET /beam/media/{id}/synthesis"
+        ],
+        "SatelliteInvocables": [
+            "POST /splice/tower/conduits/satellite-invocables",
+            "POST /splice/tower/conduits/satellite-invocables/{id}/activate",
+            "DELETE /splice/tower/conduits/satellite-invocables/{id}/unbind"
+        ],
+        "Grounding": [
+            "POST /splice/tower/grounding/coherence"
+        ],
+        "Auth": [
+            "POST /api/v1/login",
+            "POST /api/device/code",
+            "POST /api/device/token"
+        ],
+        "Extensions": [
+            "POST /beam/market/reporting/heartbeat",
+            "POST /beam/market/reporting/uninstall"
+        ],
+        "Determination": [
+            "POST /splice/tower/declarations/check",
+            "POST /splice/tower/declarations/{id}/recheck",
+            "GET /splice/tower/declarations/{id}/result",
+            "GET /api/declarations/{id}",
+            "GET /api/disclosures/{id}/export",
+            "POST /splice/tower/declarations/{id}/revise",
+            "POST /api/v1/disclosures/record-diligence",
+            "GET /stud/frame/resources/{resource}"
+        ],
+        "EntityGovernanceRules": [
+            "GET /api/v1/entity-governance-rules",
+            "GET /api/v1/entity-governance-rules/{id}"
+        ],
+        "SectionRevisions": [
+            "GET /api/v1/entity-section-revisions",
+            "GET /api/v1/entity-section-revisions/{id}"
+        ],
+        "Evidence": [
+            "GET /api/v1/entity-evidence",
+            "POST /api/v1/entity-evidence"
+        ],
+        "Obligations": [
+            "GET /api/v1/entity-obligations",
+            "GET /api/v1/entity-obligations/{id}",
+            "POST /api/v1/entity-obligations/{id}/record-receipt",
+            "GET /api/v1/entity-obligations/{id}/export",
+            "POST /api/v1/entity-obligations/preview"
+        ],
+        "Registrations": [
+            "GET /api/v1/entity-registrations",
+            "GET /api/v1/entity-registrations/{id}"
+        ],
+        "Assessments": [
+            "GET /api/v1/entity-assessments",
+            "GET /api/v1/entity-assessments/{id}"
+        ]
+    },
+    "data": {
+        "CompositionData": "Splicewire\\Composition\\Wire\\Composition",
+        "EntityIntakeRecordData": "Splicewire\\Composition\\Wire\\IntakeEntity",
+        "TenantAckData": "Splicewire\\Composition\\Wire\\Tenant",
+        "BrokeredTenantAckData": "Splicewire\\Composition\\Wire\\Tenant",
+        "TenantData": "Splicewire\\Composition\\Wire\\Tenant",
+        "CoherenceReadResultData": "Splicewire\\Composition\\Wire\\CoherenceAnalysis",
+        "SchemaRegistryDescriptorData": "Splicewire\\Composition\\Wire\\SchemaDescriptor",
+        "AnalysisResult": "Splicewire\\Composition\\Music\\Analysis\\AnalysisResult",
+        "AugmentationErrorData__cfe0392f8855460a1e8370f4069ab717c9d9eecef2e49c908f64215380e4d6af": "Splicewire\\Composition\\Music\\Augmentation\\AugmentationErrorData"
+    },
+    "deny": [
+        "SplicewireConnector.php",
+        "Webhook/*"
+    ],
+    "requests": {
+        "POST /splice/tower/intake/entities": {
+            "resource": {
+                "raw": "provisionEntityResponse",
+                "typed": "provisionEntity"
+            }
+        },
+        "POST /splice/tower/intake/entities/{entity}/definition": {
+            "resource": {
+                "parameters": {
+                    "entity": "entityId"
+                },
+                "raw": "redefineResponse",
+                "typed": "redefine"
+            }
+        },
+        "POST /api/v1/intake/entities/{entity}/sections/{section}": {
+            "resource": {
+                "parameters": {
+                    "entity": "entityId"
+                },
+                "raw": "submitSection",
+                "variants": [
+                    {
+                        "parameters": {
+                            "entity": "entityId"
+                        },
+                        "raw": "guestSubmitSectionResponse",
+                        "typed": "guestSubmitSection",
+                        "result": {
+                            "type": "array"
+                        }
+                    }
+                ]
+            }
+        },
+        "GET /api/v1/intake/entities/{entity}/sections/{section}/form": {
+            "resource": {
+                "parameters": {
+                    "entity": "entityId"
+                },
+                "raw": "sectionFormResponse",
+                "typed": "sectionForm",
+                "result": {
+                    "type": "array"
+                },
+                "variants": [
+                    {
+                        "parameters": {
+                            "entity": "entityId"
+                        },
+                        "raw": "guestSectionFormResponse",
+                        "typed": "guestSectionForm",
+                        "result": {
+                            "type": "array"
+                        }
+                    }
+                ]
+            }
+        },
+        "DELETE /splice/tower/guest-tokens/{id}": {
+            "resource": {
+                "parameters": {
+                    "id": "guestTokenId"
+                },
+                "raw": "revokeResponse",
+                "typed": "revoke",
+                "result": {
+                    "type": "array"
+                }
+            }
+        },
+        "GET /api/v1/t/{token}": {
+            "resource": {
+                "raw": "resolveResponse",
+                "typed": "resolve",
+                "result": {
+                    "type": "array"
+                }
+            }
+        },
+        "GET /splice/tower/intake/entities/{entity}/completeness": {
+            "resource": {
+                "parameters": {
+                    "entity": "entityId"
+                },
+                "raw": "completenessResponse",
+                "typed": "completeness",
+                "result": {
+                    "type": "array"
+                }
+            }
+        },
+        "GET /splice/tower/intake/entities/{entity}/runs": {
+            "resource": {
+                "parameters": {
+                    "entity": "entityId"
+                },
+                "raw": "runsResponse",
+                "typed": "runs",
+                "result": {
+                    "type": "array",
+                    "path": "data"
+                }
+            }
+        },
+        "POST /splice/tower/intake/entities/{entity}/reassess": {
+            "resource": {
+                "parameters": {
+                    "entity": "entityId"
+                },
+                "raw": "reassessResponse",
+                "typed": "reassess",
+                "result": {
+                    "type": "array"
+                }
+            }
+        },
+        "POST /splice/tower/intake/entities/{entity}/guest-tokens": {
+            "resource": {
+                "parameters": {
+                    "entity": "entityId"
+                },
+                "raw": "issueSectionLinkResponse",
+                "typed": "issueSectionLink",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "token"
+                    ],
+                    "error": "The platform did not return an issued guest link."
+                }
+            }
+        },
+        "POST /splice/tower/studio/ideas/{id}/generate-composition": {
+            "collapseBody": "options",
+            "pathParams": {
+                "id": "ideaId"
+            }
+        },
+        "POST /splice/tower/compositions": {
+            "collapseBody": "payload"
+        },
+        "POST /splice/tower/compositions/{id}": {
+            "collapseBody": "payload"
+        },
+        "POST /splice/tower/compositions/{id}/generate": {
+            "collapseBody": "options"
+        },
+        "POST /api/context-scopes": {
+            "collapseBody": "attributes"
+        },
+        "GET /splice/tower/compositions/{id}": {
+            "resource": {
+                "raw": "getComposition",
+                "typed": "get",
+                "typedAliases": [
+                    "render"
+                ]
+            }
+        },
+        "POST /splice/tower/compositions/{id}/render": {
+            "resource": {
+                "raw": "triggerRenderComposition",
+                "typed": "triggerRender"
+            }
+        },
+        "GET /splice/tower/compositions/{id}/export": {
+            "resource": {
+                "raw": "exportComposition",
+                "typed": "export",
+                "adapter": "ExportResult",
+                "variants": [
+                    {
+                        "raw": "exportStructuredResponse",
+                        "typed": "exportStructured",
+                        "adapter": "StructuredExport",
+                        "bind": {
+                            "format": "structured"
+                        }
+                    }
+                ]
+            }
+        },
+        "POST /splice/tower/compositions/{id}/notate": {
+            "collapseBody": "request",
+            "resource": {
+                "raw": "notateComposition",
+                "typed": "notate",
+                "adapter": "NotationDispatchData",
+                "bind": {
+                    "async": true
+                }
+            }
+        },
+        "GET /splice/tower/compositions/{id}/notation": {
+            "resource": {
+                "raw": "notationComposition",
+                "typed": "notation",
+                "adapter": "NotationRunData"
+            }
+        },
+        "GET /beam/schemas/{stem}/latest": {
+            "resource": {
+                "raw": "latestResponse",
+                "typed": "latest",
+                "adapter": "SchemaDescriptor"
+            }
+        },
+        "GET /beam/schemas/{id}": {
+            "resource": {
+                "raw": "getResponse",
+                "typed": "get",
+                "adapter": "SchemaDescriptor"
+            }
+        },
+        "GET /beam/schemas/{stem}/versions": {
+            "resource": {
+                "raw": "versionsResponse",
+                "typed": "versions",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "items": "int"
+                }
+            }
+        },
+        "POST /beam/schemas": {
+            "resource": {
+                "raw": "storeResponse",
+                "typed": "store",
+                "result": {
+                    "type": "string",
+                    "path": "data.$id",
+                    "error": "The schema registry answered without a data.$id — the registration cannot be trusted."
+                }
+            }
+        },
+        "POST /api/broker/tenants": {
+            "resource": {
+                "raw": "createResponse",
+                "typed": "create",
+                "body": "payload"
+            }
+        },
+        "GET /api/v1/broker/tenants/{id}": {
+            "resource": {
+                "raw": "showResponse",
+                "typed": "show"
+            }
+        },
+        "GET /api/v1/broker/tenants/{broker}/children": {
+            "resource": {
+                "raw": "listChildrenResponse",
+                "typed": "listChildren",
+                "parameters": {
+                    "broker": "brokerId"
+                }
+            }
+        },
+        "POST /splice/tower/grounding/coherence": {
+            "resource": {
+                "raw": "coherence",
+                "typed": "analyzeCoherence",
+                "parameters": {
+                    "configField": "config"
+                }
+            }
+        },
+        "POST /beam/media/{id}/analyze": {
+            "resource": {
+                "raw": "analyzeMedium",
+                "typed": "analyze",
+                "adapter": "AnalysisResult",
+                "bind": {
+                    "async": false
+                }
+            }
+        },
+        "POST /beam/media/{id}/separate": {
+            "resource": {
+                "raw": "separateMedium",
+                "typed": "separate",
+                "adapter": "SeparationDispatchData",
+                "bind": {
+                    "async": true
+                }
+            }
+        },
+        "GET /beam/media/{id}/separation": {
+            "resource": {
+                "raw": "separationMedium",
+                "typed": "separation",
+                "adapter": "SeparationRunData"
+            }
+        },
+        "POST /beam/media/{id}/transcribe": {
+            "resource": {
+                "raw": "transcribeMedium",
+                "typed": "transcribe",
+                "adapter": "TranscriptionDispatchData",
+                "bind": {
+                    "async": true
+                }
+            }
+        },
+        "GET /beam/media/{id}/transcription": {
+            "resource": {
+                "raw": "transcriptionMedium",
+                "typed": "transcription",
+                "adapter": "TranscriptionRunData"
+            }
+        },
+        "POST /beam/media/{id}/synthesize": {
+            "resource": {
+                "raw": "synthesizeMedium",
+                "typed": "synthesize",
+                "adapter": "SynthesisDispatchData",
+                "bind": {
+                    "async": true
+                }
+            }
+        },
+        "GET /beam/media/{id}/synthesis": {
+            "resource": {
+                "raw": "synthesisMedium",
+                "typed": "synthesis",
+                "adapter": "SynthesisRunData"
+            }
+        },
+        "POST /splice/tower/compositions/{id}/augment": {
+            "resource": {
+                "raw": "augmentComposition",
+                "typed": "augment",
+                "adapter": "AugmentationDispatchData",
+                "bind": {
+                    "async": true
+                }
+            }
+        },
+        "GET /splice/tower/compositions/{id}/augmentation": {
+            "resource": {
+                "raw": "augmentationComposition",
+                "typed": "augmentation",
+                "adapter": "AugmentationRunData"
+            }
+        },
+        "POST /splice/tower/conduits/satellite-invocables": {
+            "resource": {
+                "raw": "createSatelliteInvocable",
+                "typed": "bind",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "conduitId",
+                        "secret"
+                    ],
+                    "error": "The platform did not return the new binding with its one-time secret."
+                }
+            }
+        },
+        "POST /splice/tower/conduits/satellite-invocables/{id}/activate": {
+            "resource": {
+                "raw": "activateSatelliteInvocable",
+                "typed": "activate",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "conduitId",
+                        "state"
+                    ],
+                    "error": "The platform did not return the activated binding."
+                }
+            }
+        },
+        "DELETE /splice/tower/conduits/satellite-invocables/{id}/unbind": {
+            "resource": {
+                "raw": "unbindSatelliteInvocable",
+                "typed": "unbind",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "conduitId"
+                    ],
+                    "error": "The platform did not confirm the removed binding."
+                }
+            }
+        },
+        "POST /splice/tower/fragments/attach": {
+            "resource": {
+                "raw": "attachMedia",
+                "typed": "attach",
+                "adapter": "MediaRef"
+            }
+        },
+        "POST /splice/tower/fragments/ingest": {
+            "resource": {
+                "raw": "ingestFile"
+            }
+        },
+        "GET /splice/tower/fragments": {
+            "resource": {
+                "raw": "listFragments"
+            }
+        },
+        "POST /splice/tower/declarations/check": {
+            "resource": {
+                "raw": "checkDeclarationResponse",
+                "typed": "checkDeclaration",
+                "adapter": "ComplianceCheck"
+            }
+        },
+        "POST /splice/tower/declarations/{id}/recheck": {
+            "resource": {
+                "parameters": {
+                    "id": "declarationId"
+                },
+                "raw": "recheckDeclarationResponse",
+                "typed": "recheckDeclaration",
+                "adapter": "ComplianceCheck"
+            }
+        },
+        "POST /splice/tower/declarations/{id}/revise": {
+            "resource": {
+                "parameters": {
+                    "id": "declarationId"
+                },
+                "raw": "reviseDeclarationResponse",
+                "typed": "reviseDeclaration",
+                "adapter": "ComplianceCheckRevised"
+            }
+        },
+        "GET /splice/tower/declarations/{id}/result": {
+            "resource": {
+                "parameters": {
+                    "id": "declarationId"
+                },
+                "raw": "declarationResultResponse",
+                "typed": "declarationResult",
+                "adapter": "ComplianceCheck"
+            }
+        },
+        "GET /api/declarations/{id}": {
+            "resource": {
+                "parameters": {
+                    "id": "declarationId"
+                },
+                "raw": "getDeclarationResponse",
+                "typed": "getDeclaration",
+                "adapter": "DeclarationDetail"
+            }
+        },
+        "POST /api/v1/disclosures/record-diligence": {
+            "resource": {
+                "raw": "recordDiligenceDisclosureResponse",
+                "typed": "recordDiligenceDisclosure",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "id",
+                        "recordedAt",
+                        "contentHash"
+                    ],
+                    "error": "The platform did not return the recorded diligence Disclosure."
+                }
+            }
+        },
+        "GET /stud/frame/resources/{resource}": {
+            "resource": {
+                "raw": "listRulesResponse",
+                "typed": "listRules",
+                "bind": {
+                    "resource": "rules"
+                },
+                "result": {
+                    "type": "array",
+                    "path": "data"
+                }
+            }
+        },
+        "GET /api/disclosures/{id}/export": {
+            "resource": {
+                "parameters": {
+                    "id": "disclosureId"
+                },
+                "raw": "exportDisclosureResponse",
+                "variants": [
+                    {
+                        "parameters": {
+                            "id": "disclosureId"
+                        },
+                        "raw": "exportDisclosureJsonResponse",
+                        "typed": "exportDisclosure",
+                        "bind": {
+                            "format": "json"
+                        },
+                        "adapter": "Disclosure"
+                    }
+                ]
+            }
+        },
+        "GET /api/v1/entity-governance-rules": {
+            "resource": {
+                "raw": "listResponse",
+                "typed": "list",
+                "result": {
+                    "type": "array",
+                    "path": "data"
+                }
+            }
+        },
+        "GET /api/v1/entity-governance-rules/{id}": {
+            "resource": {
+                "parameters": {
+                    "id": "ruleId"
+                },
+                "raw": "showResponse",
+                "typed": "show",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "id",
+                        "ruleKey"
+                    ],
+                    "error": "The platform did not return the entity-governance rule."
+                }
+            }
+        },
+        "GET /api/v1/entity-section-revisions": {
+            "resource": {
+                "raw": "listResponse",
+                "typed": "list",
+                "result": {
+                    "type": "array",
+                    "path": "data"
+                }
+            }
+        },
+        "GET /api/v1/entity-section-revisions/{id}": {
+            "resource": {
+                "parameters": {
+                    "id": "revisionId"
+                },
+                "raw": "showResponse",
+                "typed": "show",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "id",
+                        "entityId"
+                    ],
+                    "error": "The platform did not return the section revision."
+                }
+            }
+        },
+        "GET /api/v1/entity-evidence": {
+            "resource": {
+                "raw": "listResponse",
+                "typed": "list",
+                "result": {
+                    "type": "array",
+                    "path": "data"
+                }
+            }
+        },
+        "POST /api/v1/entity-evidence": {
+            "resource": {
+                "raw": "createResponse",
+                "typed": "create",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "id",
+                        "category"
+                    ],
+                    "error": "The platform did not return the evidence record."
+                }
+            }
+        },
+        "GET /api/v1/entity-obligations": {
+            "resource": {
+                "raw": "listResponse",
+                "typed": "list",
+                "result": {
+                    "type": "array",
+                    "path": "data"
+                }
+            }
+        },
+        "GET /api/v1/entity-obligations/{id}": {
+            "resource": {
+                "parameters": {
+                    "id": "obligationId"
+                },
+                "raw": "showResponse",
+                "typed": "show",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "id",
+                        "status"
+                    ],
+                    "error": "The platform did not return the obligation."
+                }
+            }
+        },
+        "POST /api/v1/entity-obligations/{id}/record-receipt": {
+            "resource": {
+                "parameters": {
+                    "id": "obligationId"
+                },
+                "raw": "recordReceiptResponse",
+                "typed": "recordReceipt",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "id",
+                        "category"
+                    ],
+                    "error": "The platform did not return the filing receipt."
+                }
+            }
+        },
+        "POST /api/v1/entity-obligations/preview": {
+            "resource": {
+                "raw": "previewResponse",
+                "typed": "preview",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "outcome"
+                    ],
+                    "error": "The platform did not return the change preview."
+                }
+            }
+        },
+        "GET /api/v1/entity-obligations/{id}/export": {
+            "resource": {
+                "parameters": {
+                    "id": "obligationId"
+                },
+                "raw": "exportResponse",
+                "variants": [
+                    {
+                        "parameters": {
+                            "id": "obligationId"
+                        },
+                        "raw": "exportJsonResponse",
+                        "typed": "export",
+                        "bind": {
+                            "format": "json"
+                        },
+                        "result": {
+                            "type": "array",
+                            "path": "data",
+                            "required": [
+                                "runId"
+                            ],
+                            "error": "The platform did not return the obligation's determination."
+                        }
+                    }
+                ]
+            }
+        },
+        "GET /api/v1/entity-registrations": {
+            "resource": {
+                "raw": "listResponse",
+                "typed": "list",
+                "result": {
+                    "type": "array",
+                    "path": "data"
+                }
+            }
+        },
+        "GET /api/v1/entity-registrations/{id}": {
+            "resource": {
+                "parameters": {
+                    "id": "registrationId"
+                },
+                "raw": "showResponse",
+                "typed": "show",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "id",
+                        "standing"
+                    ],
+                    "error": "The platform did not return the registration."
+                }
+            }
+        },
+        "GET /api/v1/entity-assessments": {
+            "resource": {
+                "raw": "listResponse",
+                "typed": "list",
+                "result": {
+                    "type": "array",
+                    "path": "data"
+                }
+            }
+        },
+        "GET /api/v1/entity-assessments/{id}": {
+            "resource": {
+                "parameters": {
+                    "id": "assessmentId"
+                },
+                "raw": "showResponse",
+                "typed": "show",
+                "result": {
+                    "type": "array",
+                    "path": "data",
+                    "required": [
+                        "id",
+                        "status"
+                    ],
+                    "error": "The platform did not return the assessment."
+                }
+            }
+        },
+        "POST /api/device/code": {
+            "resource": {
+                "raw": "requestDeviceCode"
+            }
+        },
+        "POST /api/device/token": {
+            "resource": {
+                "raw": "pollDeviceToken",
+                "bind": {
+                    "grantType": "urn:ietf:params:oauth:grant-type:device_code"
+                }
+            }
+        },
+        "POST /api/v1/login": {
+            "collapseBody": "credentials",
+            "resource": {
+                "raw": "login"
+            }
+        },
+        "POST /beam/market/reporting/heartbeat": {
+            "resource": {
+                "raw": "reportHeartbeat"
+            }
+        },
+        "POST /beam/market/reporting/uninstall": {
+            "resource": {
+                "raw": "reportUninstall"
+            }
+        }
+    },
+    "adapters": {
+        "Tenant": {
+            "spine": "Splicewire\\Composition\\Wire\\Tenant"
+        },
+        "CoherenceAnalysis": {
+            "spine": "Splicewire\\Composition\\Wire\\CoherenceAnalysis"
+        },
+        "SchemaDescriptor": {
+            "spine": "Splicewire\\Composition\\Wire\\SchemaDescriptor"
+        },
+        "MediaRef": {
+            "spine": "Splicewire\\Composition\\Wire\\MediaRef",
+            "path": "data.media.0"
+        },
+        "ExportResult": {
+            "spine": "Splicewire\\Composition\\Wire\\ExportResult",
+            "mode": "body"
+        },
+        "ComplianceCheck": {
+            "spine": "Splicewire\\Composition\\Wire\\ComplianceCheckData",
+            "required": [
+                "id",
+                "disclosureId"
+            ]
+        },
+        "ComplianceCheckRevised": {
+            "spine": "Splicewire\\Composition\\Wire\\ComplianceCheckData",
+            "required": [
+                "id",
+                "disclosureId",
+                "factsRevisionId",
+                "declarationHash"
+            ]
+        },
+        "DeclarationDetail": {
+            "spine": "Splicewire\\Composition\\Wire\\DeclarationDetailData",
+            "required": [
+                "id",
+                "declarationHash"
+            ]
+        },
+        "Disclosure": {
+            "spine": "Splicewire\\Composition\\Wire\\DisclosureData",
+            "path": null,
+            "required": [
+                "asOf"
+            ]
+        },
+        "AnalysisResult": {
+            "spine": "Splicewire\\Composition\\Music\\Analysis\\AnalysisResult",
+            "factory": "constructor",
+            "required": [
+                "artifactRef"
+            ]
+        },
+        "StructuredExport": {
+            "spine": "Splicewire\\Composition\\Io\\StructuredExport",
+            "path": null
+        },
+        "GroundingQuery": {
+            "spine": "Splicewire\\Composition\\Wire\\GroundingQuery",
+            "mode": "alias"
+        },
+        "GroundingSnapshot": {
+            "spine": "Splicewire\\Composition\\Wire\\GroundingSnapshot",
+            "mode": "alias"
+        },
+        "PublishNotification": {
+            "spine": "Splicewire\\Composition\\Wire\\PublishNotification",
+            "mode": "alias"
+        },
+        "NotationDispatchData": {
+            "spine": "Splicewire\\Composition\\Music\\Notation\\NotationDispatchData",
+            "factory": "from"
+        },
+        "NotationRunData": {
+            "spine": "Splicewire\\Composition\\Music\\Notation\\NotationRunData",
+            "factory": "from"
+        },
+        "SeparationDispatchData": {
+            "spine": "Splicewire\\Composition\\Music\\Separation\\SeparationDispatchData",
+            "factory": "from"
+        },
+        "SeparationRunData": {
+            "spine": "Splicewire\\Composition\\Music\\Separation\\SeparationRunData",
+            "factory": "from"
+        },
+        "TranscriptionDispatchData": {
+            "spine": "Splicewire\\Composition\\Music\\Transcription\\TranscriptionDispatchData",
+            "factory": "from"
+        },
+        "TranscriptionRunData": {
+            "spine": "Splicewire\\Composition\\Music\\Transcription\\TranscriptionRunData",
+            "factory": "from"
+        },
+        "SynthesisDispatchData": {
+            "spine": "Splicewire\\Composition\\Music\\Synthesis\\SynthesisDispatchData",
+            "factory": "from"
+        },
+        "SynthesisRunData": {
+            "spine": "Splicewire\\Composition\\Music\\Synthesis\\SynthesisRunData",
+            "factory": "from"
+        },
+        "AugmentationDispatchData": {
+            "spine": "Splicewire\\Composition\\Music\\Augmentation\\AugmentationDispatchData",
+            "factory": "from"
+        },
+        "AugmentationRunData": {
+            "spine": "Splicewire\\Composition\\Music\\Augmentation\\AugmentationRunData",
+            "factory": "from"
+        }
+    },
+    "errors": {
+        "AugmentationErrorData__cfe0392f8855460a1e8370f4069ab717c9d9eecef2e49c908f64215380e4d6af": {
+            "factory": "from"
+        }
+    },
+    "factories": {
+        "TenantBroker": "tenants"
+    },
+    "aliases": {
+        "Requests/Auth/Login.php": "Requests/Auth/CreateLogin.php",
+        "Requests/Auth/RequestDeviceCode.php": "Requests/Auth/CreateCode.php",
+        "Requests/Auth/PollDeviceToken.php": "Requests/Auth/CreateToken.php",
+        "Requests/Extensions/ReportExtensionsHeartbeat.php": "Requests/Extensions/CreateHeartbeat.php",
+        "Requests/Extensions/ReportExtensionUninstall.php": "Requests/Extensions/CreateUninstall.php",
+        "Requests/Renderings/ExportComposition.php": "Requests/Compositions/ExportComposition.php"
+    }
+}

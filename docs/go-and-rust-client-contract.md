@@ -23,6 +23,20 @@ Both stacks read the same two inputs the PHP stack reads.
 | The model | `CodegenModel` from the host's OpenAPI model source, wrapped by a source that adds `meta` keys for the new stacks only | operations, records, enums |
 | The options | derived by the host at boot from `codegen.options.splicewire-client` | `domains`, `requests`, `deny` |
 
+The wrapping source adds these keys to each operation's `meta` and changes nothing else in the model. The PHP client
+generated from the wrapped model is byte-identical to the one generated from the plain model.
+
+| Key | Holds |
+| --- | --- |
+| `parameterLocations` | one `{name, in}` for each entry of `params`, in the same order. `in` is the OpenAPI location: `path`, `query`, `header` or `cookie` |
+| `requestContent` | the request body's media types, in spec order. Empty when the operation has no body |
+| `responseContent` | each status the spec declares, with its media types. Empty when the spec declares no response |
+| `unnamedParameters` | present only when it is not zero: how many parameter entries of the spec the model does not carry |
+
+The source records and does not judge. The resolver refuses, and only for a registered operation: a `header` or
+`cookie` parameter (section 3), an unnamed parameter, a request media type other than `application/json` and
+`multipart/form-data` (the body kinds of section 2 cover no other), and a `text/event-stream` response (section 11).
+
 From `requests` hints the new stacks read `collapseBody`, `pathParams`, and under `resource`: `raw`, `typed`,
 `parameters`, `bind`, `result` and `variants`. They ignore `adapter`, `typedAliases` and the resource-level `body`
 (section 11). They ignore the options `data`, `adapters`, `aliases`, `factories`, `errors` and `namespace`.
@@ -57,7 +71,9 @@ Returns   { kind: raw | record | recordList | json | string, type?, path?, requi
 
 **Parity.** A test compares the description with `SplicewireClientGenerator`'s output for every registered operation:
 domain, request class name, argument names and order, wire keys, which arguments are required, and method names. The
-test reads the PHP output; it does not share code with the generator.
+test reads the PHP client frozen beside the model in `tests/Codegen/Polyglot/Fixtures/flagship-sdk/`, which the host's
+`sdk:capture-model` command generates from that model and those options. This package cannot generate it: the `data`
+and `adapters` options name classes only the host installs. The test shares no code with the generator.
 
 ## 3. Methods and arguments
 
@@ -67,9 +83,10 @@ override replaces it.
 
 **Arguments.** They follow the PHP request constructor: path arguments in path order, then body arguments, then query
 arguments. A parameter is a path argument when the path interpolates `{name}` and a query argument otherwise, which is
-the PHP generator's rule. The wrapping model source records each parameter's OpenAPI `in:`; an operation with a
-`header` or `cookie` parameter stops generation. `pathParams` and `resource.parameters` rename arguments as they do in
-PHP. A bracketed query family (`filter[status]`, `filter[kind]`) is one argument named for the prefix.
+the PHP generator's rule. The wrapping model source records each parameter's OpenAPI `in:` (`meta.parameterLocations`);
+an operation with a `header` or `cookie` parameter stops generation. `pathParams` and `resource.parameters` rename
+arguments as they do in PHP. A bracketed query family (`filter[status]`, `filter[kind]`) is one argument named for the
+prefix.
 
 **Signature.** Path arguments are positional. Every other argument is a field of one input value per request, named
 `<Request.name>Input`. The input is left out of the signature when the request has no body and no query arguments.
@@ -293,8 +310,12 @@ the request and answers with a canned body, and compare with `expect`:
 
 ## 11. Version 1 leaves out
 
-- Streaming (server-sent event) operations. Whether any registered operation streams is not yet measured. The fixture
-  work measures it, and an operation that does stops generation until this document covers it.
+- Streaming (server-sent event) operations. A registered operation whose spec declares a `text/event-stream` response
+  stops generation until this document covers it. Measured on the fixture (`splicewire/splicewire-app` `680a0435a1`,
+  2026-12-06): the spec declares one on 2 of 623 operations and on none of the 96 registered. The spec does not show
+  every stream: a handler that returns a streamed response it builds itself appears with its JSON responses only. So
+  the refusal catches a declared stream and no other, and registering a streaming route is a change to this document
+  first.
 - The device-flow helper and webhook signature verification.
 - The client-side rate limit (500 a minute, 5,000 a day in PHP). The platform's own limits still apply.
 - `typedAliases`, alias files, factories, the resource-level `body` hint and spine adapters.
