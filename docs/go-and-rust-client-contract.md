@@ -447,12 +447,13 @@ A required member that is present and `null` counts as held, as `array_key_exist
 no refusal declared for its status is the API error; a refusal is never a decode error.
 
 One refusal type is emitted per declared component. A caller reaches it with `errors.As` in Go and
-`Error::refusal::<T>()` in Rust. Every method of an operation carries the refusals the operation declares
-(`meta.errors`), its variants and its raw-returning methods included. The resolver applies the PHP generator's rule: a
-refusal whose required members are all generic error keys (`success`, `message`, `errors`, `data`, `statusCode`,
-`meta`) stops generation. A refusal that names anything but a record of the model stops it too. The PHP generator also
-requires a `data` entry for a refusal's component; the resolver does not, because Go and Rust build the type from the
-spec.
+`Error::refusal::<T>()` in Rust. `errors.As` takes a target that is an error, so a generated Go refusal component has
+an `Error() string` method on its pointer. `runtime.AsRefusal[T](err)` reaches a component with or without one. Every
+method of an operation carries the refusals the operation declares (`meta.errors`), its variants and its raw-returning
+methods included. The resolver applies the PHP generator's rule: a refusal whose required members are all generic
+error keys (`success`, `message`, `errors`, `data`, `statusCode`, `meta`) stops generation. A refusal that names
+anything but a record of the model stops it too. The PHP generator also requires a `data` entry for a refusal's
+component; the resolver does not, because Go and Rust build the type from the spec.
 
 Each request also has a public builder that returns the unsent request, so a caller who needs headers or pagination
 members sends it through the runtime and reads the raw response. The builder takes every path argument and the input,
@@ -484,19 +485,40 @@ The runtime is hand-written, small, and has no generated code in it.
   a control character; a guest client given a bearer token; a path argument that is empty, `.` or `..`; a path with a
   placeholder nothing filled, or a path argument given for a placeholder the path does not hold; an argument that
   cannot be written as JSON; a JSON value in a multipart part that is neither a string nor a whole number (section 4);
-  and a bound argument set to another value (section 3). The base URL is used with surrounding space and trailing `/`
-  removed.
-- A custom transport replaces the default timeouts with whatever it does itself. In Rust, `.transport(t)` together
-  with `.timeout(d)` or with `.reqwest(client)` is a configuration error. `.reqwest(client)` with `.timeout(d)` puts
-  that limit on each request; without it the caller's client keeps its own limits. The defaults are the public
-  constants `DEFAULT_TIMEOUT` and `DEFAULT_CONNECT_TIMEOUT`.
+  a bound argument set to another value (section 3); and a timeout that is not longer than nothing. The base URL is
+  used with surrounding space and trailing `/` removed. Go has four more: a method outside the five, a nil context
+  and no request, which Rust's types rule out, and a path that cannot be written as a URL, which a generated path
+  never is.
+- **The first thing wrong with a request is the one reported.** A Rust helper that can fail returns a `Result`, and a
+  generated method passes the error on with `?`. A Go helper that builds a request returns no error: the request keeps
+  the first thing wrong with it, `Request.Err()` reads it and `Do` returns it before anything is sent, so a generated
+  Go method is one call for each argument with no check between them.
+- **Timeouts.** The client the runtime builds limits a whole request to 180 s and connecting to 10 s. A caller's own
+  HTTP client (`WithHTTPClient(doer)`, `.reqwest(client)`) keeps its own limits; with `WithTimeout(d)` or
+  `.timeout(d)` as well, that limit is put on each request. A custom Rust transport replaces the timeouts with
+  whatever it does itself, so `.transport(t)` together with `.timeout(d)` or with `.reqwest(client)` is a
+  configuration error. The defaults are public constants: `DefaultTimeout` and `DefaultConnectTimeout` in Go,
+  `DEFAULT_TIMEOUT` and `DEFAULT_CONNECT_TIMEOUT` in Rust. The Go client puts its limit on the request's context and
+  never on the HTTP client, so a request that outlives the limit fails with `context.DeadlineExceeded` as its cause
+  on every Go version, as one whose context ran out of time does.
+- **No redirect is followed** by the client the runtime builds. A response with a 3xx status comes back as it is and
+  is the API error, with its `Location` header readable. Following one would send a guest token on to whatever host
+  the redirect names, because an HTTP client drops `Authorization` on the way to another host and forwards any other
+  header, and it would send a `POST` again as a `GET`. A caller's own HTTP client or transport keeps its own
+  behaviour.
 - TLS is verified by the client the runtime builds, and no setting turns that off. A caller's own HTTP client or
   transport keeps its own settings.
-- **A recording transport is part of the runtime** (`Recorder` in Rust). It keeps each request it is given and answers
-  from a list of canned responses. The runtime's own tests, the generated conformance tests (section 9) and a
-  caller's tests use the same one, and none of them opens a connection to anything but the local machine.
+- **What an error and a client print.** An error's text never holds a token, a response body or a base URL that was
+  refused, which may hold a key or a password the caller should not have put in it. A client that is printed or
+  formatted shows its base URL and which kind of token it has, never the token.
+- **A recording transport is part of the runtime** (`Recorder` in both languages). It keeps each request it is given
+  and answers from a list of canned responses, and with `200` and `{}` once the list is empty. The runtime's own
+  tests, the generated conformance tests (section 9) and a caller's tests use the same one, and none of them opens a
+  connection to anything but the local machine.
 - The Rust request holds its body as a value (`None`, `Json`, `Multipart(parts)`), and the default transport encodes
-  it. The Go request is a `*http.Request` by the time it reaches the seam.
+  it. The Go request is a `*http.Request` by the time it reaches the seam: the Go runtime encodes a multipart body
+  itself, under a boundary that occurs in no part (`splicewire-boundary-0000`, counting up until one is free), so one
+  request is the same bytes every time it is built.
 - **What generated Rust calls.** A generated statement is one call whose arguments are a name, a literal or a field of
   the input, so the runtime has a helper for each way an argument is sent. The helpers are public. Generated code is
   written against their names and against what each sends, so changing either is a change to this document and a
@@ -517,8 +539,27 @@ The runtime is hand-written, small, and has no generated code in it.
   The plain form sends a value that is always given. `_opt` sends nothing when the value is unset. `_or` sends the
   default the API declares, and `_or_json` an unset value written as JSON text (`[]`). An argument with no helper for
   its type, or for its unset value, where it travels stops generation (`argumentHasNoHelper`).
+- **What generated Go calls.** The Go helpers send what the Rust helpers of the same row send. A helper that takes a
+  scalar of the input (a string, a whole number, a number with a fraction or a boolean) is a generic function whose
+  first argument is the request, because a Go method cannot have a type parameter of its own. The rest are methods of
+  the request. An optional field of a Go input is a pointer, and `nil` is unset.
+
+  | For | Helpers |
+  | --- | --- |
+  | The request | `runtime.NewRequest(method, "/path/{name}")` with `runtime.MethodGet`, `MethodPost`, `MethodPut`, `MethodPatch` or `MethodDelete` |
+  | A path argument | `runtime.PathArg(request, name, value)` for each placeholder, which percent-encodes the value |
+  | A query argument | `runtime.Query`, `QueryOpt`, `QueryOr`, `QueryList`; `request.QueryFamily`. A list or a family that is `nil` or empty sends nothing |
+  | A JSON body member | `request.Member`, `MemberOr`, `MemberOrJSON` |
+  | A collapsed body | `request.Payload`, `PayloadOrJSON` |
+  | A multipart part | `request.File`; `runtime.Part`, `PartOpt`, `PartOr`, `PartList`; `request.PartValues` |
+  | A bound argument | `runtime.Bind` for an optional field of the input and `runtime.BindRequired` for a required one. Each returns the configuration error, which the method returns before it builds a request |
+  | A refusal | `runtime.RefusalOf[T](status, members...)`, then `request.Refusal` |
+  | A return | `runtime.Data[T](response)` for a record and `runtime.DataList[T]` for a list of records; `response.Find()` or `FindAt(path)` for a `result` hint, then `Found.Requires(member)` and `JSON()` or `Text()` |
 - Dependencies: Go uses the standard library only. Rust uses `reqwest`, `serde` and `serde_json`. Neither depends on
-  Laravel Go or Laravel Rust. Each client's minimum toolchain is whatever its own dependencies need.
+  Laravel Go or Laravel Rust. Each client's minimum toolchain is whatever its own dependencies need. The Rust crate's
+  is Rust 1.85, the highest its dependencies declare. The Go module has no dependency, so its own code sets the
+  floor: Go 1.22, the `go` line of `go.mod` and the oldest Go its tests are run on. Generated Go has to build there
+  too.
 
 ## 8. Repository layout
 
