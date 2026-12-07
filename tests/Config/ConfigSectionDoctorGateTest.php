@@ -10,6 +10,7 @@ use Splicewire\Beam\Config\ConfigSectionRegistry;
 use Splicewire\Beam\Doctor\BeamDoctorManifest;
 use Splicewire\Beam\Doctor\BootReadConfigAudit;
 use Splicewire\Beam\Doctor\ConfigSectionCoverageAudit;
+use Splicewire\Beam\Tests\Fixtures\Config\Cs13CopySection;
 use Splicewire\Beam\Tests\Fixtures\Config\Cs13GateBootReadProvider;
 use Splicewire\Beam\Tests\Fixtures\Config\Cs13GateCleanProvider;
 use Splicewire\Beam\Tests\Fixtures\Config\Cs13GateSection;
@@ -95,6 +96,22 @@ class ConfigSectionDoctorGateTest extends TestCase
         $this->assertCount(1, $failed, implode("\n", $failed));
         $this->assertStringContainsString('cs13.gate: 1 key(s) in config() are covered by no section key', $failed[0]);
         $this->assertStringContainsString('/planted', $failed[0]);
+    }
+
+    public function test_the_tier_fails_on_a_planted_key_with_no_title_or_the_generator_stub(): void
+    {
+        app(ConfigSectionRegistry::class)->section(Cs13CopySection::class, owner: 'splicewire/laravel-beam');
+        config()->set('cs13.copy', ['untitled' => 'a', 'stubbed' => 'b', 'described' => 'c', 'near' => 'd', 'inner' => ['stubbed' => 'e']]);
+
+        $failed = $this->failed($this->failure());
+
+        $this->assertCount(1, $failed, implode("\n", $failed));
+        $this->assertStringContainsString('cs13.copy: 3 key(s) have no description', $failed[0]);
+        $this->assertStringContainsString('no title', $failed[0]);
+
+        foreach (['/untitled', '/stubbed', '/inner/stubbed'] as $pointer) {
+            $this->assertStringContainsString($pointer, $failed[0]);
+        }
     }
 
     public function test_the_tier_fails_on_a_planted_boot_read_of_a_live_key(): void

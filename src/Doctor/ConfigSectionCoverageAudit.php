@@ -24,7 +24,8 @@ use Throwable;
  *   show, type or validate, and an operator write to it is refused for want of a declaration;
  * - the package defaults (the registered package file) validate against the section's schema, so the section and the
  *   file it describes agree;
- * - every key has a description that is not the generator's harvested draft (`#[ConfigDraft]`);
+ * - every key has a title, and a description that is not the generator's harvested draft (`#[ConfigDraft]`) or its stub
+ *   ("The `name` setting."), per {@see ConfigSectionCoverage::drafts()};
  * - the section declares nothing the ladder cannot honour ({@see ConfigSectionDeclarations}): no explicit
  *   `secret: false` below a secret, no secret inside a list of records, no secret open to the operator tier without a
  *   `closed:` either way, and no secret the declaration walk cannot reach.
@@ -84,7 +85,7 @@ class ConfigSectionCoverageAudit implements DoctorAudit
         $gated = array_filter($findings, static fn (Finding $finding): bool => $finding->status !== DoctorStatus::Pass);
 
         if ($sections !== [] && $gated === []) {
-            array_unshift($findings, Finding::pass(self::CHECK, sprintf('%d Config Section(s): on every gated root, every merged key is covered, the package defaults validate, and every key has a description.', count($sections))));
+            array_unshift($findings, Finding::pass(self::CHECK, sprintf('%d Config Section(s): on every gated root, every merged key is covered, the package defaults validate, and every key has a title and a description.', count($sections))));
         }
 
         array_push($findings, ...$this->ownership($census, $roots, $censusError));
@@ -183,7 +184,7 @@ class ConfigSectionCoverageAudit implements DoctorAudit
 
             if ($drafts !== []) {
                 $findings[] = $this->defect($exemptAs, sprintf(
-                    '%s: %d key(s) have no description, or still the harvested draft (#[ConfigDraft]): %s',
+                    '%s: %d key(s) have no description, or still the harvested draft (#[ConfigDraft] or the stub "The `name` setting."), or no title: %s',
                     $root,
                     count($drafts),
                     $this->listed($drafts),
