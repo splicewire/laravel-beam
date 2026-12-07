@@ -31,7 +31,7 @@ use Splicewire\Beam\Codegen\Polyglot\Surface\TypeKind;
 final class CaseSynthesiser
 {
     /** What a path argument's value may hold: RFC 3986's unreserved characters, which no client encodes. */
-    private const UNRESERVED = '/^[A-Za-z0-9._~-]+$/';
+    private const UNRESERVED = '/^[A-Za-z0-9._~-]+$/D';
 
     /** @var array<string, RecordType> */
     private array $records = [];

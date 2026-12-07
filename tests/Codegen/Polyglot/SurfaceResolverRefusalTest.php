@@ -154,6 +154,9 @@ class SurfaceResolverRefusalTest extends TestCase
             'methodsOverride: a name that is not an identifier' => [
                 UncoveredReason::MethodsOverride, $list, self::in(self::LIST) + ['methods' => [self::LIST => ['name' => 'list-things']]], self::LIST, 'is an identifier',
             ],
+            'methodsOverride: a name with a line after it' => [
+                UncoveredReason::MethodsOverride, $list, self::in(self::LIST) + ['methods' => [self::LIST => ['name' => "listThings\n"]]], self::LIST, 'is an identifier',
+            ],
             'methodsOverride: returns something other than raw' => [
                 UncoveredReason::MethodsOverride, $list, self::in(self::LIST) + ['methods' => [self::LIST => ['returns' => 'typed']]], self::LIST, 'can only be raw',
             ],

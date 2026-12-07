@@ -17,6 +17,7 @@
         "src/api/mod.rs",
         "src/api/nodes.rs",
         "src/api/o_auth2_clients.rs",
-        "src/api/types.rs"
+        "src/api/types.rs",
+        "tests/conformance/table.rs"
     ]
 }

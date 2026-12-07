@@ -288,7 +288,7 @@ final class CaseSynthesiserTest extends TestCase
                 UncasedReason::PathArgumentType, $path(self::type(TypeKind::Bool)), [], [], 'the path argument thing is bool',
             ],
             'a path enum whose every case holds a reserved character' => [
-                UncasedReason::PathValueReserved, $path(self::type(TypeKind::Enum, name: 'Scope')), [], [new EnumType('Scope', 'ScopeEnum', 'string', ['a/b', 'c d', '..'])], 'every case of Scope, the path argument thing, holds a reserved character',
+                UncasedReason::PathValueReserved, $path(self::type(TypeKind::Enum, name: 'Scope')), [], [new EnumType('Scope', 'ScopeEnum', 'string', ['a/b', 'c d', '..', "e\n"])], 'every case of Scope, the path argument thing, holds a reserved character',
             ],
             'an argument that holds bytes' => [
                 UncasedReason::TypeHasNoValue, self::method('create', self::post(self::arg('blob', TypeKind::Bytes))), [], [], 'blob holds bytes',

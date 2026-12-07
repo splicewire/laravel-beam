@@ -82,8 +82,8 @@ final class RustClientGoldenTest extends TestCase
         $manifest = json_decode(RustClientModels::files('flagship')['MANIFEST.json'], true, 8, JSON_THROW_ON_ERROR);
 
         $this->assertSame($surface->counts(), $manifest['counts']);
-        // A module for each service, and `enums.rs`, `mod.rs` and `types.rs`.
-        $this->assertCount($manifest['counts']['services'] + 3, $manifest['files']);
+        // A module for each service, with `enums.rs`, `mod.rs` and `types.rs`, and the replay table.
+        $this->assertCount($manifest['counts']['services'] + 4, $manifest['files']);
     }
 
     public function test_the_generator_and_a_resolved_surface_write_the_same_files(): void

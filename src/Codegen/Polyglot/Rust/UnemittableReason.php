@@ -64,6 +64,9 @@ enum UnemittableReason: string
     /** A `deny` entry that is not a string, or that matches a file other than one domain's own module. */
     case DenyGlob = 'denyGlob';
 
+    /** A `crate` option that is not a package name Cargo takes, or whose library name is a Rust keyword. */
+    case CrateName = 'crateName';
+
     /** A line `rustfmt` would break in a way {@see Layout} has not measured. */
     case Layout = 'layout';
 }

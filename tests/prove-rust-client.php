@@ -6,7 +6,8 @@
  *
  * `<crate dir>` is a checkout of `splicewire/rust-connector`, which holds the hand-written runtime the generated code
  * calls. For each model of RustClientModels (`things`, `stress`, `flagship`) this copies the crate to a temporary
- * directory, replaces `src/api` and `MANIFEST.json` with the emitter's files exactly as written, and runs
+ * directory, replaces `src/api`, `MANIFEST.json` and `tests/conformance/table.rs` with the emitter's files exactly as
+ * written, and runs
  *
  *     cargo fmt --check
  *     cargo clippy --all-targets -- -D warnings
@@ -19,16 +20,29 @@
  * `cargo fmt --check` must refuse it (so `rustfmt` is not skipping the generated files), and an unused function is
  * added to `src/api/mod.rs` and Clippy must refuse it (so the generated module is compiled with warnings denied).
  *
+ * The wire replay (contract section 9) runs for each model that has a corpus (WireCorpusModels: `things` and
+ * `flagship`). The model's frozen corpus is put in the crate's `conformance/cases/` in place of the one the crate
+ * commits, and `cargo test --test conformance` has to run one test for each file of the corpus and replay every case
+ * in it: the cases are counted here from the corpus files and there by the tests that compared them, and the two
+ * counts have to agree. Two more controls show the replay can fail: one recorded path is changed, and the name of one
+ * query argument is changed in a generated service. `stress` has no PHP client and so no corpus; its table is
+ * formatted, linted and compiled like the others, and its replay tests are skipped by name.
+ *
  * The crate's README and `src/lib.rs` show a caller using the services the crate commits, and `cargo test` compiles
  * those examples. They are written against RustClientModels::COMMITTED, so for any other model the tests run without
  * the doc examples (`cargo test --tests`): the generated code has none of its own, because every fence in a carried
  * description is marked `text`.
  *
  * It needs `cargo` on the PATH and exits 2 naming the install when it is missing. It never writes to `<crate dir>`
- * except Cargo's own `target` directory (set `CARGO_TARGET_DIR` to put that elsewhere). `--model=<name>` keeps one
- * model and can be given more than once; `--keep` leaves the temporary crates in place and prints where.
+ * except a build directory of its own, `target/splicewire-rust-proof` (under `CARGO_TARGET_DIR` when that is set).
+ * The crate's own build directory is never the proof's: Cargo takes two copies of one package that share a build
+ * directory for the same package, so a copy built there leaves binaries that `cargo test` in the crate then runs as
+ * its own. `--model=<name>` keeps one model and can be given more than once; `--keep` leaves the temporary crates in
+ * place and prints where.
  */
 
+use Splicewire\Beam\Codegen\Polyglot\Rust\TableWriter;
+use Splicewire\Beam\Tests\Codegen\Polyglot\Conformance\WireCorpusModels;
 use Splicewire\Beam\Tests\Codegen\Polyglot\Rust\RustClientModels;
 
 require __DIR__.'/../vendor/autoload.php';
@@ -66,6 +80,13 @@ if ($crate === null || ! is_file($crate.'/Cargo.toml') || ! is_dir($crate.'/src/
 
 $crate = (string) realpath($crate);
 
+foreach (['main.rs', 'replay.rs'] as $harness) {
+    if (! is_file($crate.'/'.dirname(TableWriter::PATH).'/'.$harness)) {
+        fwrite(STDERR, 'rust client: the checkout has no '.dirname(TableWriter::PATH)."/{$harness}, which the generated table is compiled beside.\n");
+        exit(2);
+    }
+}
+
 exec('cargo --version 2>&1', $cargoVersion, $cargoStatus);
 
 if ($cargoStatus !== 0) {
@@ -73,7 +94,7 @@ if ($cargoStatus !== 0) {
     exit(2);
 }
 
-$target = getenv('CARGO_TARGET_DIR') ?: $crate.'/target';
+$target = (getenv('CARGO_TARGET_DIR') ?: $crate.'/target').'/splicewire-rust-proof';
 
 foreach (['cargo --version', 'rustc --version', 'rustfmt --version', 'cargo clippy --version'] as $tool) {
     exec($tool.' 2>&1', $toolOutput, $toolStatus);
@@ -132,13 +153,21 @@ $remove = static function (string $path) use (&$remove): void {
 };
 
 $failed = false;
+$replay = 'cargo test --test conformance';
 
 foreach ($models as $model) {
+    $recorded = in_array($model, WireCorpusModels::NAMES, true);
     $steps = [
         'fmt' => ['cargo fmt --check', []],
         'clippy' => ['cargo clippy --all-targets -- -D warnings', []],
         'build' => ['cargo build', []],
-        'test' => [$model === RustClientModels::COMMITTED ? 'cargo test' : 'cargo test --tests', []],
+        'test' => [match (true) {
+            $model === RustClientModels::COMMITTED => 'cargo test',
+            $recorded => 'cargo test --tests',
+            // No corpus to replay: every other test runs, and the table has been compiled to get here.
+            default => 'cargo test --tests -- --skip table::replays',
+        }, []],
+        ...($recorded ? ['replay' => [$replay.' -- --show-output', []]] : []),
         'doc' => ['cargo doc --no-deps', ['RUSTDOCFLAGS' => '-D warnings']],
     ];
 
@@ -150,10 +179,26 @@ foreach ($models as $model) {
     $work = (string) realpath($work);
     $remove($work.'/src/api');
     $remove($work.'/MANIFEST.json');
+    $remove($work.'/'.TableWriter::PATH);
+    $remove($work.'/conformance');
 
     foreach ($files as $path => $bytes) {
         @mkdir(dirname($work.'/'.$path), 0777, true);
         file_put_contents($work.'/'.$path, $bytes);
+    }
+
+    $corpus = $recorded ? (glob(WireCorpusModels::dir($model).'/*.json') ?: []) : [];
+    $cases = 0;
+
+    foreach ($corpus as $domain) {
+        @mkdir($work.'/conformance/cases', 0777, true);
+        copy($domain, $work.'/conformance/cases/'.basename($domain));
+        $cases += count(json_decode((string) file_get_contents($domain), true, 512, JSON_THROW_ON_ERROR)['cases']);
+    }
+
+    if ($recorded && $cases === 0) {
+        fwrite(STDERR, "rust client: the model [{$model}] has no case in ".WireCorpusModels::dir($model).". Record it with `composer polyglot:wire-corpus`.\n");
+        exit(2);
     }
 
     $library = (string) file_get_contents($work.'/src/lib.rs');
@@ -180,7 +225,21 @@ foreach ($models as $model) {
         $note = '';
 
         if ($step === 'test' && preg_match_all('/^test result: ok\. (\d+) passed/m', $output, $passed) > 0) {
-            $note = ' ('.array_sum(array_map(intval(...), $passed[1])).' passed'.($model === RustClientModels::COMMITTED ? ', the crate\'s doc examples among them' : ', without the crate\'s doc examples').')';
+            $note = ' ('.array_sum(array_map(intval(...), $passed[1])).' passed'.($model === RustClientModels::COMMITTED ? ', the crate\'s doc examples among them' : ', without the crate\'s doc examples').($recorded ? '' : ' and without the replay, which has no corpus').')';
+        }
+
+        if ($step === 'replay') {
+            // Two counts of one thing from two sides: the tests that ran and the cases they say they compared, against
+            // the files and the cases counted from the corpus above.
+            $ran = preg_match('/^test result: ok\. (\d+) passed; 0 failed; 0 ignored; 0 measured; 0 filtered out/m', $output, $passed) === 1 ? (int) $passed[1] : 0;
+            preg_match_all('/^\S+: (\d+) cases replayed$/m', $output, $replayed);
+            $compared = array_sum(array_map(intval(...), $replayed[1]));
+            $note = sprintf(' (%d of %d domains, %d of %d cases, each the request the PHP client sent)', $ran, count($corpus), $compared, $cases);
+
+            if ($status === 0 && ($ran !== count($corpus) || $compared !== $cases)) {
+                $status = 1;
+                $note .= ': the replay passed without comparing every case of the corpus';
+            }
         }
 
         fwrite(STDOUT, sprintf("  %-7s %s%s\n", $step, $status === 0 ? 'ok' : 'FAILED', $note));
@@ -205,15 +264,61 @@ foreach ($models as $model) {
 
     file_put_contents($module, $written);
 
-    fwrite(STDOUT, sprintf(
-        "  %-7s %s\n",
-        'control',
-        $formatControl && $lintControl
-            ? 'ok (a mis-indented line fails fmt; an unused function fails clippy)'
-            : 'FAILED ('.($formatControl ? '' : 'fmt passed a mis-indented generated line; ').($lintControl ? '' : 'clippy passed an unused function in src/api/mod.rs').')',
-    ));
+    $problems = [
+        ...($formatControl ? [] : ['fmt passed a mis-indented generated line']),
+        ...($lintControl ? [] : ['clippy passed an unused function in src/api/mod.rs']),
+    ];
+    $shown = 'a mis-indented line fails fmt; an unused function fails clippy';
 
-    $failed = $failed || ! $formatControl || ! $lintControl;
+    if ($recorded) {
+        // Control 3: a recorded request that is not what the client sends has to fail the replay.
+        $domain = $work.'/conformance/cases/'.basename($corpus[0]);
+        $frozen = (string) file_get_contents($domain);
+        $changed = preg_replace('/^( +"path": "[^"]+)"/m', '$1x"', $frozen, 1, $count);
+
+        if ($count !== 1) {
+            $problems[] = 'no recorded path was found to change in '.basename($domain);
+        } else {
+            file_put_contents($domain, $changed);
+            [$status] = $run($work, $replay);
+            file_put_contents($domain, $frozen);
+
+            if ($status === 0) {
+                $problems[] = 'the replay passed a recorded path the client does not send';
+            }
+        }
+
+        // Control 4: a query argument the generated code sends under another name has to fail the replay.
+        $renamed = null;
+
+        foreach (glob($work.'/src/api/*.rs') ?: [] as $service) {
+            $source = (string) file_get_contents($service);
+            $other = preg_replace('/^(    request\.query(?:_opt|_or)?\("[^"]+)"/m', '$1x"', $source, 1, $count);
+
+            if ($count === 1) {
+                file_put_contents($service, $other);
+                [$status] = $run($work, $replay);
+                file_put_contents($service, $source);
+                $renamed = $status !== 0;
+
+                break;
+            }
+        }
+
+        if ($renamed !== true) {
+            $problems[] = $renamed === null ? 'no generated query argument was found to rename' : 'the replay passed a renamed query argument';
+        }
+
+        $shown .= '; a changed recorded path and a renamed query argument each fail the replay';
+    }
+
+    fwrite(STDOUT, sprintf("  %-7s %s\n", 'control', $problems === [] ? "ok ({$shown})" : 'FAILED ('.implode('; ', $problems).')'));
+
+    if (! $recorded) {
+        fwrite(STDOUT, sprintf("  %-7s %s\n", 'replay', 'none (the model has no PHP client to record; its table is formatted, linted and compiled)'));
+    }
+
+    $failed = $failed || $problems !== [];
 
     if ($keep) {
         fwrite(STDOUT, "  kept    {$work}\n");
@@ -222,6 +327,6 @@ foreach ($models as $model) {
     }
 }
 
-fwrite(STDOUT, "\nrust client: ".($failed ? 'FAILED' : 'every model passes fmt, clippy, build, test and doc, and both controls fail as they should')."\n");
+fwrite(STDOUT, "\nrust client: ".($failed ? 'FAILED' : 'every model passes fmt, clippy, build, test and doc, every model with a corpus replays it, and every control fails as it should')."\n");
 
 exit($failed ? 1 : 0);

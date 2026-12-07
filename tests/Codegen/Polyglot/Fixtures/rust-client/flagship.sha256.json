@@ -1,5 +1,5 @@
 {
-    "MANIFEST.json": "aa2994b1abdb84a180e8360f17182996152eabc81c7e12aa84e2f3c2e24896fb",
+    "MANIFEST.json": "e3c44fc0a1e2ec414ccd38b1f73613bcf2940aef60bafe3f006f8fb288adc797",
     "src/api/assessments.rs": "5653fcf48383202ad1a9ccc7e2ce30300ffef3cb0733d8c0f99977e4567f0843",
     "src/api/auth.rs": "13d637973ac282cd02ab0c242dc503a55bf84283f0e63854ea0bdd05e0dc0f57",
     "src/api/compositions.rs": "ecbbec43962187ad72b7f88c3f07756dc72f0114d40be3953ee334d01b596671",
@@ -26,5 +26,6 @@
     "src/api/tags.rs": "9f09d4592e5a7cffcd36a0b63a1ff4927a6ebf81be87a93ca389eefeb82933c8",
     "src/api/tenant_broker.rs": "1630be65406ff6a7dba9431effdf5f69306c3579e4eb67cfa4a49158174d319f",
     "src/api/thread.rs": "5e3c592d10ea3a877656804e151e5122ceeebec9f12e567104bbadc38767f0df",
-    "src/api/types.rs": "a0ecbb3f7c095573229e52c48ec9bd362e2c13dcdd80a608098fa05155b71943"
+    "src/api/types.rs": "a0ecbb3f7c095573229e52c48ec9bd362e2c13dcdd80a608098fa05155b71943",
+    "tests/conformance/table.rs": "b1ce193d8cd0df01929a745d98cca4771672950dc248e4a266fb91ea30a5d4ce"
 }

@@ -28,6 +28,9 @@ final class Layout
     /** `short_array_element_width_threshold`: when no argument is wider, `rustfmt` packs a broken list instead. */
     public const int PACKED = 10;
 
+    /** An argument `rustfmt` packs when it is short: a name, or a borrow of one. */
+    private const string NAME = '/^&?(?:r#)?[A-Za-z_][A-Za-z0-9_]*$/D';
+
     /** A line that has no break: it fits or it is refused. */
     public static function line(int $indent, string $text): string
     {
@@ -202,6 +205,42 @@ final class Layout
     }
 
     /**
+     * A struct literal bound to a name: `let input = api::things::CreateThingInput { name: given.required("name")? };`.
+     *
+     * A field's line gives up two columns. A method call that ends in `?` is broken at its dot from there, and every
+     * other value is held to the same width so that a field is one rule. Narrow fields never get lines of their own:
+     * when their one line does not fit, `rustfmt` moves the whole literal below the `=`, which is refused.
+     *
+     * @param  list<string>  $fields
+     * @return list<string>
+     */
+    public static function bound(int $indent, string $binding, string $type, array $fields): array
+    {
+        $inside = implode(', ', $fields);
+        $open = self::pad($indent).'let '.$binding.' = '.$type.' {';
+        $line = $open.' '.$inside.' };';
+
+        if (strlen($inside) <= self::LITERAL) {
+            return self::checked([$line]);
+        }
+
+        // One column short of the width: an opening line that would end on the last column moves below its `=`.
+        if (strlen($open) >= self::WIDTH) {
+            throw Unlayoutable::line($open);
+        }
+
+        $lines = self::each($indent + 4, $fields);
+
+        foreach ($lines as $field) {
+            if (strlen($field) > self::WIDTH - 2) {
+                throw Unlayoutable::line($field);
+            }
+        }
+
+        return [$open, ...$lines, self::pad($indent).'};'];
+    }
+
+    /**
      * The opening line of an `impl` of a trait: `impl<'de> serde::Deserialize<'de> for Name {`.
      *
      * @return list<string>
@@ -268,18 +307,32 @@ final class Layout
     }
 
     /**
-     * One argument to a line. When every argument is short `rustfmt` packs them instead, which is not written here.
+     * One argument to a line, or all of them packed on one.
+     *
+     * When no argument is wider than {@see self::PACKED}, `rustfmt` fills lines with them instead of giving each its
+     * own. That is written for the one list it is measured for: names and borrows of names that fit one line. A
+     * second packed line, and a short argument that is anything else, are refused.
      *
      * @param  list<string>  $arguments
      * @return list<string>
      */
     private static function vertical(int $indent, array $arguments, string $line): array
     {
-        if ($arguments === [] || max(array_map(strlen(...), $arguments)) <= self::PACKED) {
+        if ($arguments === []) {
             throw Unlayoutable::line($line);
         }
 
-        return self::each($indent, $arguments);
+        if (max(array_map(strlen(...), $arguments)) > self::PACKED) {
+            return self::each($indent, $arguments);
+        }
+
+        $packed = self::pad($indent).implode(', ', $arguments).',';
+
+        if (! self::fits($packed) || array_filter($arguments, static fn (string $argument): bool => preg_match(self::NAME, $argument) !== 1) !== []) {
+            throw Unlayoutable::line($line);
+        }
+
+        return [$packed];
     }
 
     /** The widest line a call may fill: a method call that ends in `?` gives up two columns. */

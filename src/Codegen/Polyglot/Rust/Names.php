@@ -107,6 +107,12 @@ final class Names
         return self::spelled(implode('', array_map(ucfirst(...), self::words($name))), $name, $where);
     }
 
+    /** Whether a word is one Rust keeps for itself, raw or not. A crate cannot be named by one. */
+    public static function keyword(string $word): bool
+    {
+        return in_array($word, self::KEYWORDS, true) || in_array($word, self::NEVER_RAW, true);
+    }
+
     /** An identifier without the mark that makes it raw: the name of a module's file, and a name inside a message. */
     public static function bare(string $identifier): string
     {

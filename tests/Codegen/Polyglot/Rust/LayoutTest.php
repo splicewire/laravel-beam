@@ -2,6 +2,7 @@
 
 namespace Splicewire\Beam\Tests\Codegen\Polyglot\Rust;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Splicewire\Beam\Codegen\Polyglot\Rust\Layout;
 use Splicewire\Beam\Codegen\Polyglot\Rust\TypeText;
@@ -43,6 +44,98 @@ final class LayoutTest extends TestCase
             '            "{}",',
             '        )?;',
         ], Layout::call(8, 'request.member_or_json', ['"configuration_overrides_by_name"', '&input.configuration_overrides_by_name', '"{}"'], '?;'));
+    }
+
+    public function test_short_names_that_do_not_fit_the_callees_line_are_packed_on_one(): void
+    {
+        $names = ['&path_a', 'path_b', '&path_c', 'path_d', '&path_e', 'path_f', '&path_g', 'input'];
+
+        $this->assertSame([
+            '            let call = service.deep(',
+            '                &path_a, path_b, &path_c, path_d, &path_e, path_f, &path_g, input,',
+            '            );',
+        ], Layout::let(12, 'call', 'service.deep', $names));
+
+        $this->assertSame([
+            '        request.deep(',
+            '            &path_a, path_b, &path_c, path_d, &path_e, path_f, &path_g, input,',
+            '        )?;',
+        ], Layout::call(8, 'request.deep', $names, '?;'));
+
+        // Ten columns is still short, and the packed line may end on the last column.
+        $this->assertCount(3, Layout::let(12, 'call', 'service.deep', array_fill(0, 7, '&'.str_repeat('a', 9))));
+        $this->assertSame(100, strlen(Layout::let(12, 'call', 'service.deep', [...array_fill(0, 7, '&'.str_repeat('a', 8)), '&bbbbb'])[1]));
+    }
+
+    /**
+     * @param  list<string>  $arguments
+     */
+    #[DataProvider('packedListsNotMeasured')]
+    public function test_a_packed_list_that_is_not_measured_is_refused(array $arguments): void
+    {
+        $this->expectException(Unlayoutable::class);
+
+        Layout::let(12, 'call', 'service.deep', $arguments);
+    }
+
+    /**
+     * @return array<string, array{list<string>}>
+     */
+    public static function packedListsNotMeasured(): array
+    {
+        return [
+            'a packed line of 101 columns, which is two' => [[...array_fill(0, 7, '&'.str_repeat('a', 8)), '&bbbbbb']],
+            'a short argument that is not a name' => [['"a"', 'path_b', '&path_c', 'path_d', '&path_e', 'path_f', '&path_g', '&path_h']],
+            'a short call' => [['a.len()', 'path_b', '&path_c', 'path_d', '&path_e', 'path_f', '&path_g', '&path_h']],
+        ];
+    }
+
+    public function test_a_literal_bound_to_a_name_is_one_line_only_while_its_fields_are_narrow(): void
+    {
+        $this->assertSame(['            let input = api::things::Input { a: None };'], Layout::bound(12, 'input', 'api::things::Input', ['a: None']));
+        $this->assertSame(
+            ['            let input = api::things::Input { abcdefghijkl: None };'],
+            Layout::bound(12, 'input', 'api::things::Input', ['abcdefghijkl: None']),
+        );
+
+        $this->assertSame([
+            '            let input = api::things::Input {',
+            '                abcdefghijklm: None,',
+            '            };',
+        ], Layout::bound(12, 'input', 'api::things::Input', ['abcdefghijklm: None']));
+
+        $this->assertSame([
+            '            let input = api::things::CreateThingInput {',
+            '                name: given.required("name")?,',
+            '                note: given.optional("note")?,',
+            '            };',
+        ], Layout::bound(12, 'input', 'api::things::CreateThingInput', ['name: given.required("name")?', 'note: given.optional("note")?']));
+    }
+
+    public function test_a_bound_literal_gives_up_one_column_on_its_opening_line_and_two_on_a_field(): void
+    {
+        $type = static fn (int $width): string => str_repeat('T', $width - strlen('            let input =  {'));
+        $field = static fn (int $width): string => str_repeat('f', $width - strlen('                : None,')).': None';
+
+        $this->assertSame(99, strlen(Layout::bound(12, 'input', $type(99), [$field(98)])[0]));
+        $this->assertSame(98, strlen(Layout::bound(12, 'input', $type(99), [$field(98)])[1]));
+
+        foreach ([[$type(100), $field(98)], [$type(99), $field(99)]] as [$wide, $long]) {
+            try {
+                Layout::bound(12, 'input', $wide, [$long]);
+                $this->fail('A bound literal past its measured widths was written.');
+            } catch (Unlayoutable $refused) {
+                $this->assertStringContainsString('has no measured break', $refused->getMessage());
+            }
+        }
+
+        // Narrow fields are one line or nothing: past the width the literal would move below its `=`.
+        $this->assertSame(100, strlen(Layout::bound(12, 'input', $type(100 - strlen(' a: None };')), ['a: None'])[0]));
+        $this->assertCount(1, Layout::bound(12, 'input', $type(100 - strlen(' a: None };')), ['a: None']));
+
+        $this->expectException(Unlayoutable::class);
+
+        Layout::bound(12, 'input', $type(101 - strlen(' a: None };')), ['a: None']);
     }
 
     public function test_an_argument_too_wide_for_its_own_line_is_refused(): void

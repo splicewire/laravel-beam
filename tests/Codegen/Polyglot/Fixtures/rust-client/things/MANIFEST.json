@@ -16,6 +16,7 @@
         "src/api/mod.rs",
         "src/api/things.rs",
         "src/api/types.rs",
-        "src/api/uploads.rs"
+        "src/api/uploads.rs",
+        "tests/conformance/table.rs"
     ]
 }

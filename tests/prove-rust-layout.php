@@ -55,6 +55,7 @@ $inside = [
     'statement' => [
         4 => [['fn case() {'], ['}']],
         8 => [['impl Case {', '    fn case(&self) {'], ['    }', '}']],
+        12 => [['fn case() {', '    match value {', '        "a" => {'], ['            touch();', '        }', '        _ => {}', '    }', '}']],
     ],
     'item' => [
         0 => [[], []],
@@ -205,6 +206,61 @@ foreach (range(96, 104) as $width) {
     $add('line, variant', "line {$width}", 'item', 0, fn ($i) => ['pub enum Case {', Layout::line($i + 4, $type($fill($width, $i + 4, '', ',')).',')], ['}']);
 }
 
+// Struct literals bound to a name, as the replay table writes a method's input inside a match arm.
+foreach (range(10, 26) as $fields) {
+    $add('bound literal, shorthand fields', "fields {$fields}", 'statement', 12, fn ($i) => Layout::bound($i, 'input', 'Case', [$ident($fields - 3), 'b']));
+    $add('bound literal, one field', "fields {$fields}", 'statement', 12, fn ($i) => Layout::bound($i, 'input', 'api::things::Case', [$ident($fields)]));
+    $add('bound literal, a field with a value', "fields {$fields}", 'statement', 12, fn ($i) => Layout::bound($i, 'input', 'api::things::Case', [$ident($fields - strlen(', b: None')), 'b: None']));
+}
+
+foreach (range(92, 108) as $width) {
+    $add('bound literal, long type, narrow fields', "line {$width}", 'statement', 12, fn ($i) => Layout::bound($i, 'input', 'api::'.$type($fill($width, $i, 'let input = api::', ' { a, b };')), ['a', 'b']));
+    $add('bound literal, opening line', "opening line {$width}", 'statement', 12, fn ($i) => Layout::bound($i, 'input', 'api::'.$type($fill($width, $i, 'let input = api::', ' {')), ['name: given.required("name")?', 'note: None']));
+    $add('bound literal, field line, a call', "field line {$width}", 'statement', 12, fn ($i) => Layout::bound($i, 'input', 'api::things::Case', [$ident($fill($width, $i + 4, '', ': given.optional("name")?,')).': given.optional("name")?', 'b: None']));
+    $add('bound literal, field line, a string', "field line {$width}", 'statement', 12, fn ($i) => Layout::bound($i, 'input', 'api::things::Case', ['name: replay::fixed("'.$ident($fill($width, $i + 4, 'name: replay::fixed("', '")?,')).'")?', 'b: None']));
+    $add('bound literal, field line, a name', "field line {$width}", 'statement', 12, fn ($i) => Layout::bound($i, 'input', 'api::things::Case', [$ident($fill($width, $i + 4, '', ': None,')).': None', 'b: given.file("file")?']));
+}
+
+/**
+ * Names and borrows of names, none wider than `$widest`, that are `$total` columns when joined by `, `.
+ *
+ * @return list<string>
+ */
+$names = static function (int $total, int $widest = Layout::PACKED) use ($ident): array {
+    $count = intdiv($total + 2 + $widest + 1, $widest + 2);
+    $sum = $total - 2 * ($count - 1);
+    $list = [];
+
+    for ($index = 0; $index < $count; $index++) {
+        $width = intdiv($sum, $count) + ($index < $sum % $count ? 1 : 0);
+        $list[] = $index % 3 === 2 ? $ident($width) : '&'.$ident($width - 1);
+    }
+
+    if (strlen(implode(', ', $list)) !== $total || max(array_map(strlen(...), $list)) > $widest) {
+        throw new LogicException("a case asks for names {$total} wide, none over {$widest}");
+    }
+
+    return $list;
+};
+
+// Lists of short names, which rustfmt packs on one line where a wider argument would give each its own.
+foreach ([4, 12] as $indent) {
+    foreach (range(52, 70) as $arguments) {
+        $add('let, method call, short names, ;', "arguments {$arguments}", 'statement', $indent, fn ($i) => Layout::let($i, 'call', 'service.deep', $names($arguments)));
+        $add('method call, short names, ?;', "arguments {$arguments}", 'statement', $indent, fn ($i) => Layout::call($i, 'request.deep', $names($arguments), '?;'));
+        $add('path call, short names, ;', "arguments {$arguments}", 'statement', $indent, fn ($i) => Layout::call($i, 'runtime::deep', $names($arguments)));
+    }
+
+    foreach (range(92, 108) as $width) {
+        $add('let, method call, short names, packed line', "packed line {$width}", 'statement', $indent, fn ($i) => Layout::let($i, 'call', 'service.deep', $names($width - ($i + 4) - 1)));
+    }
+
+    foreach (range(6, 14) as $widest) {
+        $add('let, method call, short names and one of a width', "widest {$widest}", 'statement', $indent, fn ($i) => Layout::let($i, 'call', 'service.deep', [...$names(60, 9), '&'.$ident($widest - 1)]));
+        $add('let, method call, short names and one name of a width', "widest {$widest}", 'statement', $indent, fn ($i) => Layout::let($i, 'call', 'service.deep', [$ident($widest), ...$names(60, 9)]));
+    }
+}
+
 // Controls: wrong on purpose, written without Layout. rustfmt must change every one.
 $control = static function (string $label, array $lines) use (&$cases): void {
     $cases[] = ['group' => 'control', 'label' => $label, 'text' => implode("\n", $lines)];
@@ -214,6 +270,11 @@ $control('a call on one line with arguments 61 wide', ['fn case() {', '    reque
 $control('a method call ending ?; on one line at 99', ['fn case() {', '    request.body(&input.'.$ident(99 - strlen('    request.body(&input.)?;')).')?;', '}']);
 $control('a field on one line at 101', ['struct Case {', '    pub '.$ident(101 - strlen('    pub : String,')).': String,', '}']);
 $control('an attribute on one line at 100', ['struct Case {', '    #[serde(rename = "'.$ident(100 - strlen('    #[serde(rename = "")]')).'")]', '    pub name: String,', '}']);
+$control('a bound literal on one line with fields 19 wide', ['fn case() {', '    let input = Case { '.$ident(16).', b };', '}']);
+$control('a bound literal broken with fields 18 wide', ['fn case() {', '    let input = Case {', '        '.$ident(15).',', '        b,', '    };', '}']);
+$control('short names one to a line', ['fn case() {', '    let call = service.deep(', ...array_map(static fn (string $name): string => "        &path_{$name},", ['a', 'b', 'c', 'd', 'e', 'f', 'g']), '    );', '}']);
+$control('short names packed that fit the line of the call', ['fn case() {', '    let call = service.deep(', '        &path_a, &path_b,', '    );', '}']);
+$control('names 11 wide packed on one line', ['fn case() {', '    let call = service.deep(', '        '.implode(', ', array_fill(0, 6, '&'.$ident(10))).',', '    );', '}']);
 $control('a literal on one line with fields 19 wide', ['impl Case {', '    fn new() -> Self {', '        Self { '.$ident(16).', b }', '    }', '}']);
 $control('a closing line that keeps its brace at 97, indent 4', ['impl Case {', '    pub async fn update(', '        &self,', '        id: &str,', '        input: UpdateInput,', '    ) -> Result<types::'.$type(97 - strlen('    ) -> Result<types::, runtime::Error> {')).', runtime::Error> {', '        touch();', '    }', '}']);
 

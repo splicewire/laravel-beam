@@ -75,11 +75,11 @@ final class SurfaceResolver
 
     private const PLACEHOLDER = '/\{(\w+)\}/';
 
-    private const IDENTIFIER = '/^[A-Za-z_][A-Za-z0-9_]*$/';
+    private const IDENTIFIER = '/^[A-Za-z_][A-Za-z0-9_]*$/D';
 
-    private const FAMILY = '/^([A-Za-z_][A-Za-z0-9_]*)\[(.*)\]$/';
+    private const FAMILY = '/^([A-Za-z_][A-Za-z0-9_]*)\[(.*)\]$/D';
 
-    private const HASHED = '/^(.+)__([0-9a-f]{64})$/';
+    private const HASHED = '/^(.+)__([0-9a-f]{64})$/D';
 
     private const PRIMITIVES = [
         'string' => TypeKind::String,

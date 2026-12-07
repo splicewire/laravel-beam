@@ -36,10 +36,10 @@ use Splicewire\Beam\Codegen\Polyglot\SurfaceResolver;
 final class RustClientRefusalTest extends TestCase
 {
     #[DataProvider('cases')]
-    public function test_the_emitter_stops(UnemittableReason $reason, Surface $surface, mixed $deny, ?string $where, string $says): void
+    public function test_the_emitter_stops(UnemittableReason $reason, Surface $surface, mixed $deny, ?string $where, string $says, mixed $crate = RustClientGenerator::CRATE): void
     {
         try {
-            (new RustClientGenerator)->emit($surface, $deny);
+            (new RustClientGenerator)->emit($surface, $deny, $crate);
         } catch (Unemittable $refused) {
             $this->assertSame($reason, $refused->reason, $refused->getMessage());
             $this->assertSame($where, $refused->where, $refused->getMessage());
@@ -60,7 +60,7 @@ final class RustClientRefusalTest extends TestCase
         sort($reasons);
 
         $this->assertSame($reasons, $covered);
-        $this->assertCount(18, $reasons, 'the reasons the Rust emitter stops for');
+        $this->assertCount(19, $reasons, 'the reasons the Rust emitter stops for');
     }
 
     /**
@@ -75,11 +75,11 @@ final class RustClientRefusalTest extends TestCase
             self::method('upload', self::post('UploadThing', new Body(BodyKind::Multipart, [self::arg('file', SurfaceType::of(TypeKind::File), ArgLocation::Part, true)], [new BodyMember('file', 'file')], 'file'), route: '/uploads')),
         )]), ['src/api/nothing_*.rs']);
 
-        $this->assertSame(['MANIFEST.json', 'src/api/enums.rs', 'src/api/mod.rs', 'src/api/things.rs', 'src/api/types.rs'], array_keys($files));
+        $this->assertSame(['MANIFEST.json', 'src/api/enums.rs', 'src/api/mod.rs', 'src/api/things.rs', 'src/api/types.rs', 'tests/conformance/table.rs'], array_keys($files));
     }
 
     /**
-     * @return array<string, array{UnemittableReason, Surface, mixed, string|null, string}>
+     * @return array<string, array{0: UnemittableReason, 1: Surface, 2: mixed, 3: string|null, 4: string, 5?: mixed}>
      */
     public static function cases(): array
     {
@@ -157,6 +157,7 @@ final class RustClientRefusalTest extends TestCase
             'two methods of a request with different refusals' => [UnemittableReason::RefusalsDisagree, $one($list, self::method('listStrict', self::get(), refusals: [new Refusal('422', 'Thing', [])])), [], 'GET /things', '[listStrict]'],
             'a refusal for a status class' => [UnemittableReason::RefusalStatus, $one(self::method('list', self::get(), refusals: [new Refusal('4XX', 'Thing', [])])), [], 'GET /things', '[4XX]'],
             'a refusal for a status past 599' => [UnemittableReason::RefusalStatus, $one(self::method('list', self::get(), refusals: [new Refusal('600', 'Thing', [])])), [], 'GET /things', '[600]'],
+            'a refusal for a status with a line after it' => [UnemittableReason::RefusalStatus, $one(self::method('list', self::get(), refusals: [new Refusal("404\n", 'Thing', [])])), [], 'GET /things', '[404'],
 
             'a verb the runtime does not send' => [UnemittableReason::Verb, $one(self::method('probe', new Request('OPTIONS /things', 'OPTIONS', '/things', 'ProbeThing', [], [], new Body(BodyKind::None)))), [], 'OPTIONS /things', '[OPTIONS]'],
             'a JSON body with no member' => [UnemittableReason::EmptyJsonBody, $create(new Body(BodyKind::Json)), [], 'POST /things', 'no member'],
@@ -171,6 +172,17 @@ final class RustClientRefusalTest extends TestCase
             'a deny entry that is empty' => [UnemittableReason::DenyGlob, self::surface([self::things($list)]), [''], 'deny', 'Every entry'],
             'a deny glob over the files every module needs' => [UnemittableReason::DenyGlob, self::surface([self::things($list)]), ['src/api/*.rs'], 'deny', '[src/api/enums.rs]'],
             'a deny glob over the manifest' => [UnemittableReason::DenyGlob, self::surface([self::things($list)]), ['*.json'], 'deny', '[MANIFEST.json]'],
+            'a deny glob over the replay table' => [UnemittableReason::DenyGlob, self::surface([self::things($list)]), ['tests/*'], 'deny', '[tests/conformance/table.rs]'],
+
+            'a crate option that is not a string' => [UnemittableReason::CrateName, self::surface([self::things($list)]), [], 'crate', 'a package name', ['splicewire-connector']],
+            'a crate name with a capital letter' => [UnemittableReason::CrateName, self::surface([self::things($list)]), [], 'crate', 'a package name', 'Splicewire-Connector'],
+            'a crate name that begins with a digit' => [UnemittableReason::CrateName, self::surface([self::things($list)]), [], 'crate', 'a package name', '9lives'],
+            'a crate name with two separators together' => [UnemittableReason::CrateName, self::surface([self::things($list)]), [], 'crate', 'a package name', 'splicewire--connector'],
+            'a crate name that ends in a separator' => [UnemittableReason::CrateName, self::surface([self::things($list)]), [], 'crate', 'a package name', 'splicewire-'],
+            'a crate name with a line after it' => [UnemittableReason::CrateName, self::surface([self::things($list)]), [], 'crate', 'a package name', "splicewire\n"],
+            'a crate name of 65 characters' => [UnemittableReason::CrateName, self::surface([self::things($list)]), [], 'crate', 'at most 64', str_repeat('a', 65)],
+            'a crate whose library is a keyword' => [UnemittableReason::CrateName, self::surface([self::things($list)]), [], 'crate', '[async]', 'async'],
+            'a crate whose library is a keyword that is never raw' => [UnemittableReason::CrateName, self::surface([self::things($list)]), [], 'crate', '[self]', 'self'],
 
             'a path too long for a line' => [UnemittableReason::Layout, $one(self::method('get', self::get('GetThing', route: '/'.str_repeat('things/', 16)))), [], 'GET /'.str_repeat('things/', 16), 'columns'],
         ];

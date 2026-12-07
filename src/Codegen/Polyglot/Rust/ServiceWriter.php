@@ -101,6 +101,16 @@ final class ServiceWriter
     }
 
     /**
+     * The Rust names of every request of a service, which is what {@see TableWriter} calls its methods by.
+     *
+     * @return array<string, RequestNames> by request key
+     */
+    public function requests(Service $service): array
+    {
+        return $this->names($service, Names::type($service->domain, "service {$service->domain}"));
+    }
+
+    /**
      * The names of every request of the service, each checked against what the module already holds.
      *
      * @return array<string, RequestNames> by request key
@@ -340,7 +350,7 @@ final class ServiceWriter
         }
 
         foreach ($refusals as $refusal) {
-            if (preg_match('/^[1-5][0-9]{2}$/', $refusal->status) !== 1) {
+            if (preg_match('/^[1-5][0-9]{2}$/D', $refusal->status) !== 1) {
                 throw new Unemittable(UnemittableReason::RefusalStatus, $where, "It declares the refusal [{$refusal->type}] for [{$refusal->status}], which is not an HTTP status.");
             }
 
