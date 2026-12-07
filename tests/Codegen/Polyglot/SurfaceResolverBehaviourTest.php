@@ -166,6 +166,30 @@ class SurfaceResolverBehaviourTest extends TestCase
         $this->assertSame([], self::differences($model, $options));
     }
 
+    public function test_a_name_php_keeps_and_its_library_does_not_declare_is_an_argument_like_any_other(): void
+    {
+        $model = M::make()
+            ->operation('GET /things', [M::query('connector'), M::query('middleware'), M::query('body')])
+            ->operation('GET /things/{connector}', [M::path('connector')])
+            ->operation('DELETE /things/{body}', [M::path('body')])
+            ->operation('PUT /things/{connector}', [M::path('connector')], body: ['middleware' => M::string(), 'name' => M::string()])
+            ->toArray();
+        $options = ['domains' => ['Things' => ['GET /things', 'GET /things/{connector}', 'DELETE /things/{body}', 'PUT /things/{connector}']]];
+        $surface = SurfaceResolver::resolve($model, $options)->toArray();
+
+        $this->assertSame(['connector', 'middleware', 'body'], array_column(self::request($surface, 'GET /things')['queryArgs'], 'name'), 'the request has no body, so [body] is no property of it');
+        $this->assertSame(['connector'], array_column(self::request($surface, 'GET /things/{connector}')['pathArgs'], 'name'));
+        $this->assertSame(['body'], array_column(self::request($surface, 'DELETE /things/{body}')['pathArgs'], 'name'));
+        $update = self::request($surface, 'PUT /things/{connector}');
+        $this->assertSame(['connector'], array_column($update['pathArgs'], 'name'));
+        $this->assertSame(
+            ['middlewareField', 'name'],
+            array_column($update['body']['args'], 'name'),
+            'PHP still renames a body member with one of the eight names',
+        );
+        $this->assertSame([], self::differences($model, $options), 'and the real PHP generator writes the same requests');
+    }
+
     public function test_a_typed_method_takes_the_name_php_derives_for_it(): void
     {
         [$model, $options] = self::things();

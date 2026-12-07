@@ -341,6 +341,41 @@ class SurfaceResolverRefusalTest extends TestCase
                 self::things()->operation(self::LIST, [M::query('query')])->toArray(),
                 self::in(self::LIST), self::LIST, 'The query argument [query] would be the PHP property [query]',
             ],
+            'reservedArgumentName: a query argument PHP would take for the class of its response' => [
+                UncoveredReason::ReservedArgumentName,
+                self::things()->operation(self::LIST, [M::query('response')])->toArray(),
+                self::in(self::LIST), self::LIST, 'The query argument [response] would be the PHP property [response]',
+            ],
+            'reservedArgumentName: a path argument named body on a request that has a body' => [
+                UncoveredReason::ReservedArgumentName,
+                self::things()->operation('PUT /things/{body}', [M::path('body')], body: ['name' => M::string()])->toArray(),
+                self::in('PUT /things/{body}'), 'PUT /things/{body}', 'The path argument [body] would be the PHP property [body]',
+            ],
+            'reservedArgumentName: a query argument named body on a request that has a body' => [
+                UncoveredReason::ReservedArgumentName,
+                self::things()->operation(self::CREATE, [M::query('body')], body: ['name' => M::string()])->toArray(),
+                self::in(self::CREATE), self::CREATE, 'The query argument [body] would be the PHP property [body]',
+            ],
+            'reservedArgumentName: a body member PHP does not rename' => [
+                UncoveredReason::ReservedArgumentName,
+                self::things()->operation(self::CREATE, body: ['tries' => M::int(), 'name' => M::string()])->toArray(),
+                self::in(self::CREATE), self::CREATE, 'The body member [tries] would be the PHP property [tries]',
+            ],
+            'reservedArgumentName: a multipart part PHP does not rename' => [
+                UncoveredReason::ReservedArgumentName,
+                self::things()->operation('POST /uploads', body: ['file' => M::string(), 'delay' => M::int()], meta: ['multipart' => true, 'multipartFile' => 'file'])->toArray(),
+                self::in('POST /uploads'), 'POST /uploads', 'The multipart part [delay] would be the PHP property [delay]',
+            ],
+            'reservedArgumentName: a query argument PHP renames nowhere' => [
+                UncoveredReason::ReservedArgumentName,
+                self::things()->operation(self::LIST, [M::query('retry_interval')])->toArray(),
+                self::in(self::LIST), self::LIST, 'The query argument [retry_interval] would be the PHP property [retryInterval]',
+            ],
+            'reservedArgumentName: the static property of the PHP request' => [
+                UncoveredReason::ReservedArgumentName,
+                self::things()->operation('GET /things/{macros}', [M::path('macros')])->toArray(),
+                self::in('GET /things/{macros}'), 'GET /things/{macros}', 'The path argument [macros] would be the PHP property [macros]',
+            ],
             'reservedArgumentName: a query family' => [
                 UncoveredReason::ReservedArgumentName,
                 self::things()->operation(self::LIST, [M::query('headers[accept]')])->toArray(),
@@ -366,11 +401,16 @@ class SurfaceResolverRefusalTest extends TestCase
                 self::things()->operation('POST /things/{id}', [M::path('id')], ['name' => M::string()])->toArray(),
                 self::in('POST /things/{id}') + self::hint('POST /things/{id}', ['collapseBody' => 'id']), 'POST /things/{id}', 'collapseBody names the body [id], which is a path argument',
             ],
-            'bodyWireIsPlaceholder' => [
+            'bodyWireIsPlaceholder: a member a hint has renamed the path argument away from' => [
                 UncoveredReason::BodyWireIsPlaceholder,
                 self::things()->operation('POST /things/{thing_id}', [M::path('thing_id')], ['thing_id' => M::string()])->toArray(),
                 self::in('POST /things/{thing_id}') + self::hint('POST /things/{thing_id}', ['pathParams' => ['thing_id' => 'thing']]),
                 'POST /things/{thing_id}', 'The body argument [thingId] is sent as [thing_id], which the path interpolates',
+            ],
+            'bodyWireIsPlaceholder: a member PHP renames away from the path argument of its name' => [
+                UncoveredReason::BodyWireIsPlaceholder,
+                self::things()->operation('PUT /things/{connector}', [M::path('connector')], ['connector' => M::string()])->toArray(),
+                self::in('PUT /things/{connector}'), 'PUT /things/{connector}', 'The body argument [connectorField] is sent as [connector], which the path interpolates',
             ],
             'multipartFileMissing' => [
                 UncoveredReason::MultipartFileMissing,

@@ -76,7 +76,7 @@ enum UncoveredReason: string
     /** An argument's name is not an identifier. */
     case ArgumentNameNotIdentifier = 'argumentNameNotIdentifier';
 
-    /** A path, query or whole-body argument has a name the PHP generator keeps for its HTTP library's request. */
+    /** An argument would be a property the PHP client's HTTP library declares on its request, and PHP does not rename it there. */
     case ReservedArgumentName = 'reservedArgumentName';
 
     /** A bracketed query family's name is another argument's name, or two prefixes camel-case to one name. */

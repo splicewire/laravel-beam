@@ -43,10 +43,23 @@ final class SurfaceResolver
 
     /**
      * The names the PHP generator keeps for Saloon's base request. A body member or a multipart part with one of them
-     * takes a `Field` suffix in PHP, and the surface names it the same way. PHP renames nothing else, so any other
-     * argument with one is refused: the PHP request class would not load (contract section 3, "Names PHP keeps").
+     * takes a `Field` suffix in PHP, and the surface names it the same way. PHP renames nothing else.
      */
     private const SALOON_RESERVED = ['config', 'headers', 'query', 'method', 'connector', 'middleware', 'response', 'body'];
+
+    /**
+     * The properties Saloon's request declares (saloonphp/saloon 4.5.2). PHP writes every argument as a property of
+     * the request class, so an argument left with one of these names is refused: the PHP class does not load, or
+     * (`response` as an optional string) loads and takes the argument for the class of its response. The first five
+     * the generator keeps, and so renames on a body member; the other ten it renames nowhere. `body`, which it keeps
+     * too, is declared by the body traits alone: it is refused on a request that has a body and described on one
+     * that has none. `connector` and `middleware` are not properties of the request, so PHP writes a working class
+     * and the surface describes it (contract section 3, "Names PHP keeps").
+     */
+    private const SALOON_DECLARED = [
+        'config', 'headers', 'query', 'method', 'response',
+        'authenticator', 'mockClient', 'allowBaseUrlOverride', 'throwOnMaxTries', 'useExponentialBackoff', 'retryInterval', 'tries', 'middlewarePipeline', 'delay', 'macros',
+    ];
 
     /** Members every error body may hold. A refusal that requires only these cannot be told from any other error. */
     private const GENERIC_ERROR_KEYS = ['success', 'message', 'errors', 'data', 'statusCode', 'meta'];
@@ -303,6 +316,8 @@ final class SurfaceResolver
 
         $params = $this->parameters($op, $meta, $placeholders);
         $this->refuseStream($meta);
+        // PHP gives a request its body trait, and with it a `body` property, when the model has a body for it.
+        $hasBody = ($op['body'] ?? null) !== null;
 
         // Path arguments, in path order, which `parameters()` has found to be the spec's order too.
         $renames = (array) ($hint['pathParams'] ?? []);
@@ -321,7 +336,7 @@ final class SurfaceResolver
                 $this->refuse(UncoveredReason::ArgumentType, "The path argument [{$param['name']}] is {$type->describe()}; a path segment is a string, a uuid, an int or an enum.");
             }
             $ctor = (string) ($renames[$param['name']] ?? Str::camel($param['name']));
-            $this->refuseReserved($ctor, "The path argument [{$param['name']}]");
+            $this->refuseReserved($ctor, "The path argument [{$param['name']}]", $hasBody);
             if (in_array($ctor, array_column($plan, 'ctor'), true)) {
                 $this->refuse(UncoveredReason::ArgumentNameTwice, "Two path arguments are named [{$ctor}].");
             }
@@ -341,7 +356,7 @@ final class SurfaceResolver
 
         if ($kind === BodyKind::Collapsed) {
             $name = (string) $hint['collapseBody'];
-            $this->refuseReserved($name, 'The whole body');
+            $this->refuseReserved($name, 'The whole body', true);
             if (in_array($name, $pathNames, true)) {
                 $this->refuse(UncoveredReason::CollapseNameTaken, "collapseBody names the body [{$name}], which is a path argument.");
             }
@@ -354,6 +369,7 @@ final class SurfaceResolver
                 if (in_array($name, self::SALOON_RESERVED, true)) {
                     $name .= 'Field';
                 }
+                $this->refuseReserved($name, $kind === BodyKind::Multipart ? "The multipart part [{$wire}]" : "The body member [{$wire}]", false);
                 // A body member named as a path argument is not an argument: PHP sends the path argument's value again.
                 if (in_array($name, $pathNames, true)) {
                     $members[] = [$wire, $name, true];
@@ -437,7 +453,7 @@ final class SurfaceResolver
                 continue;
             }
 
-            $this->refuseReserved($name, "The query argument [{$wire}]");
+            $this->refuseReserved($name, "The query argument [{$wire}]", $hasBody);
             $type = $this->argumentType($param['type'], "the query argument [{$wire}]");
             if (! self::isQueryType($type)) {
                 $this->refuse(UncoveredReason::ArgumentType, "The query argument [{$wire}] is {$type->describe()}; a query value is a string, a number, a boolean, an enum, or a list of those.");
@@ -447,7 +463,7 @@ final class SurfaceResolver
             $taken[] = $name;
         }
         foreach ($families as $accessor => $family) {
-            $this->refuseReserved((string) $accessor, "The query family [{$family['prefix']}]");
+            $this->refuseReserved((string) $accessor, "The query family [{$family['prefix']}]", $hasBody);
             if (in_array($accessor, $taken, true)) {
                 $this->refuse(UncoveredReason::FamilyNameTaken, "The query family [{$family['prefix']}] would be the argument [{$accessor}], which the request already has.");
             }
@@ -1131,10 +1147,10 @@ final class SurfaceResolver
      * It renames nothing else, so any other argument with one of them is a PHP property the request already has:
      * there is no PHP request to match, and the name PHP ends up with is not decided.
      */
-    private function refuseReserved(string $name, string $what): void
+    private function refuseReserved(string $name, string $what, bool $hasBody): void
     {
-        if (in_array($name, self::SALOON_RESERVED, true)) {
-            $this->refuse(UncoveredReason::ReservedArgumentName, "{$what} would be the PHP property [{$name}], which the PHP generator keeps for its HTTP library and renames only on a body member.");
+        if (in_array($name, self::SALOON_DECLARED, true) || ($name === 'body' && $hasBody)) {
+            $this->refuse(UncoveredReason::ReservedArgumentName, "{$what} would be the PHP property [{$name}], which its HTTP library's request declares and the PHP generator does not rename there.");
         }
     }
 

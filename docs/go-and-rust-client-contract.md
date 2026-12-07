@@ -200,23 +200,30 @@ library refuses.
 **Names PHP keeps.** The PHP generator keeps eight names for its HTTP library's request: `config`, `headers`, `query`,
 `method`, `connector`, `middleware`, `response` and `body`. A JSON body member or a multipart part with one of them
 takes the suffix `Field` in PHP (`config` is `configField`), and the surface names it the same way;
-`resource.parameters` can give the caller's name back (`configField: config`). PHP renames nothing else. So a path
-argument (after `pathParams`), a query argument, a query family or a `collapseBody` name with one of the eight stops
-generation: the PHP request class would declare a property its base class already has, and there is no PHP request to
-match.
+`resource.parameters` can give the caller's name back (`configField: config`). PHP renames nothing else, and it writes
+every argument as a property of the request class. Generation stops (`reservedArgumentName`) where that property is
+one the library's request declares itself, because there is then no working PHP request to match:
 
-Measured 2026-12-06 against `saloonphp/saloon` 4.5.2, the version the flagship installs, by generating such a request
-and loading it: a query parameter named `query`, `headers` or `config` is a fatal error at class load, and so is a path
-parameter named `method`. On the fixture no argument is in that position: 0 of the 305 constructor parameters in the
-102 request files of the frozen PHP client have such a name, and of the surface's 303 arguments the one named with one
-of the eight is the body argument a caller writes as `config` and PHP constructs as `configField`
-(`POST /splice/tower/grounding/coherence`).
+- `config`, `headers`, `query`, `method` or `response` as a path argument (after `pathParams`), a query argument, a
+  query family or a `collapseBody` name;
+- `body` in one of those positions, on a request that has a body;
+- one of the ten properties the generator's list lacks, in any position, a body member and a multipart part included:
+  `authenticator`, `mockClient`, `allowBaseUrlOverride`, `throwOnMaxTries`, `useExponentialBackoff`, `retryInterval`,
+  `tries`, `middlewarePipeline`, `delay` and `macros`.
 
-Known gap, not closed here: that version's request declares nine more properties the generator's list lacks
-(`authenticator`, `mockClient`, `allowBaseUrlOverride`, `throwOnMaxTries`, `useExponentialBackoff`, `retryInterval`,
-`tries`, `middlewarePipeline` and `delay`). A member with one of those names would be a broken PHP class in any
-position. The resolver follows the generator's list and does not stop for them. No constructor parameter of the
-fixture has one.
+`connector` and `middleware` are not properties of the request, and neither is `body` on a request with no body. PHP
+writes a working class for an argument with one of those names, and the surface describes it like any other.
+
+Measured 2026-12-06 against `saloonphp/saloon` 4.5.2, the version the flagship installs. The PHP generator wrote a
+request for each of the 18 names as a query parameter, a path parameter, a path parameter of a request with a JSON
+body, and a JSON body member, and each class was loaded: 72 classes, of which 56 do not work and 16 do. Of the 56, 55
+are a fatal error when the class is loaded, and one, the optional query parameter named `response`, loads and becomes
+the class the library builds its response from. The resolver refuses those 56 and describes those 16. On the fixture
+no argument is refused for its name: 0 of the 305 constructor parameters in the 102 request files of the frozen PHP
+client have one of the 18, and of the surface's 303 arguments the one named with one of them is the body argument a
+caller writes as `config` and PHP constructs as `configField` (`POST /splice/tower/grounding/coherence`).
+
+The list is that version's. A property a later version of the library adds is not refused until it is added here.
 
 **Parameters no client sends.** The PHP request has no argument for a query parameter whose camel-cased name is not an
 identifier (`fields.name`, `2fa`) or is already the name of another argument (`per_page` beside `perPage`). PHP leaves
@@ -532,7 +539,7 @@ occurs among the fixture's 96 registered operations, which the resolver proves b
 | `locationDisagrees` | The spec places a parameter in the query that the path interpolates, or in the path one it does not. |
 | `argumentNameTwice` | Two arguments of one request share a name, or are equal once cased. |
 | `argumentNameNotIdentifier` | An argument's name is not an identifier. |
-| `reservedArgumentName` | A path, query or whole-body argument has a name the PHP generator keeps for its HTTP library's request. |
+| `reservedArgumentName` | An argument would be a property the PHP client's HTTP library declares on its request, and PHP does not rename it there. |
 | `familyNameTaken` | A bracketed query family's name is another argument's name, or two prefixes camel-case to one name. |
 | `collapseNameTaken` | The `collapseBody` name is a path argument's name. |
 | `bodyWireIsPlaceholder` | A body argument is sent under a wire key the path interpolates; PHP would build the path from the body argument. |
@@ -550,6 +557,6 @@ occurs among the fixture's 96 registered operations, which the resolver proves b
 | `inputNameIsTypeName` | A request's Go input name, `<Domain><Request.name>Input`, is an emitted type's name. |
 
 Some of these stop where the PHP generator writes something today, and mark a place the PHP client itself is wrong
-rather than a choice made for Go and Rust. Among them: `reservedArgumentName` (a class that does not load), the
+rather than a choice made for Go and Rust. Among them: `reservedArgumentName` (a class that does not work), the
 optional boolean part under `argumentType` (a value the HTTP library refuses), `requestNameTwice` (one file written
 over another), and `argumentNameTwice` for two body members (one value sent for both).
