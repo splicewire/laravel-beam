@@ -6,6 +6,7 @@ use ReflectionClass;
 use ReflectionProperty;
 use Schemastud\DataSchemas\Attributes\Description;
 use Schemastud\DataSchemas\Attributes\MapValues;
+use Schemastud\DataSchemas\Attributes\Title;
 use Spatie\LaravelData\Data;
 use Splicewire\Beam\Config\Attributes\ConfigDraft;
 use Splicewire\Beam\Config\Attributes\ConfigKey;
@@ -23,6 +24,9 @@ use Splicewire\Beam\Enums\ConfigEffect;
  */
 class ConfigSectionCoverage
 {
+    /** The whole description the generator writes for a key it found no comment for. */
+    private const GENERATOR_STUB = '/^The `[^`]+` setting\.$/';
+
     /**
      * @param  class-string<ConfigSection>  $section
      * @param  array<array-key, mixed>  $values  the merged values of the section's root
@@ -49,7 +53,8 @@ class ConfigSectionCoverage
     }
 
     /**
-     * Every key whose description is missing or still the generator's harvested draft, by pointer (`*` for a map entry).
+     * Every key whose copy is unfinished, by pointer (`*` for a map entry): no title, no description, or a description
+     * still the generator's harvested draft (`#[ConfigDraft]`) or its stub ("The `name` setting.").
      *
      * @param  class-string<ConfigSection>  $section
      * @return list<string>
@@ -194,7 +199,7 @@ class ConfigSectionCoverage
 
             $here = [...$path, $property->getName()];
 
-            if ($property->getAttributes(ConfigDraft::class) !== [] || $property->getAttributes(Description::class) === []) {
+            if ($property->getAttributes(ConfigDraft::class) !== [] || self::uncopied($property)) {
                 $drafts[] = JsonPointer::from($here);
             }
 
@@ -204,6 +209,19 @@ class ConfigSectionCoverage
                 self::draftsIn($entry, [...$here, '*'], $drafts, $seen);
             }
         }
+    }
+
+    /**
+     * A key with no #[Title], no #[Description], or a description that is still the generator's stub for a key it found
+     * no comment for ({@see Generator\ConfigSectionInferrer}: "The `name` setting."). Config-sections ticket 13, box 3.
+     */
+    private static function uncopied(ReflectionProperty $property): bool
+    {
+        $description = ($property->getAttributes(Description::class)[0] ?? null)?->newInstance()->value;
+
+        return $property->getAttributes(Title::class) === []
+            || $description === null
+            || preg_match(self::GENERATOR_STUB, $description) === 1;
     }
 
     /**
