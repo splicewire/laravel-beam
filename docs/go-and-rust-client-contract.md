@@ -11,8 +11,10 @@ Two rules decide every question this document leaves open:
   path, query, body and auth header. Where this document and the wire corpus disagree, the corpus is right and this
   document is corrected in the same change.
 - **Generation refuses rather than guesses.** A name collision, an operation the registry lists but the spec lacks, or
-  a shape this document does not cover stops generation with a message naming the operation. Nothing is renamed or
-  dropped silently.
+  a shape this document does not cover stops generation with a message naming the operation and one of the reasons
+  section 12 lists. Nothing is renamed silently. One thing is left out without stopping, because PHP leaves it out: a
+  query parameter the PHP request has no argument for. Each is listed on its request and counted in the manifest
+  (section 3).
 
 ## 1. Inputs
 
@@ -21,7 +23,7 @@ Both stacks read the same two inputs the PHP stack reads.
 | Input | Source | Used for |
 | --- | --- | --- |
 | The model | `CodegenModel` from the host's OpenAPI model source, wrapped by a source that adds `meta` keys for the new stacks only | operations, records, enums |
-| The options | derived by the host at boot from `codegen.options.splicewire-client` | `domains`, `requests`, `deny` |
+| The options | derived by the host at boot from `codegen.options.splicewire-client` | `domains`, `requests`, the keys of `data` |
 
 The wrapping source adds these keys to each operation's `meta` and changes nothing else in the model. The PHP client
 generated from the wrapped model is byte-identical to the one generated from the plain model.
@@ -43,9 +45,25 @@ The source records and does not judge. The resolver refuses, and only for a regi
 `multipart/form-data` (the body kinds of section 2 cover no other), and a stream (section 11): a `streamEvents` that
 is not an empty list, or a `text/event-stream` response.
 
-From `requests` hints the new stacks read `collapseBody`, `pathParams`, and under `resource`: `raw`, `typed`,
-`parameters`, `bind`, `result` and `variants`. They ignore `adapter`, `typedAliases` and the resource-level `body`
-(section 11). They ignore the options `data`, `adapters`, `aliases`, `factories`, `errors` and `namespace`.
+A registered operation whose `meta` lacks one of the first four keys, or whose `parameterLocations` does not name each
+entry of `params` at its position, did not come from the wrapping source. The resolver stops there, because it cannot
+tell "none" from "not read". It also reads the keys the PHP generator reads: `multipart`, `multipartFile`,
+`parameterDefaults` and `errors`.
+
+From a `requests` hint the resolver reads `collapseBody`, `pathParams`, and under `resource`: `raw`, `typed`,
+`parameters`, `bind`, `result` (`type`, `path` and `required`) and `variants`. `resource.parameters` and `bind` are
+keyed by the PHP constructor name of an argument (`configField`, not `config`), as in PHP.
+
+Three things are read only to learn a name PHP has already chosen, and no class they name is loaded:
+
+- `resource.adapter` and the keys of the `data` option say whether PHP writes a typed method, which decides the
+  method's name (section 3).
+- The resource-level `body` hint says which arguments PHP gathers into a payload. PHP ignores `parameters` for those,
+  so they keep their constructor names.
+
+`typedAliases` adds no method. `collapseBody` on an operation with no body is ignored, as PHP ignores it. The options
+`adapters`, `aliases`, `factories`, `errors` and `namespace` are not read. An `include` option stops generation: the
+PHP stack replaced it with `domains`.
 
 Each stack adds options of its own:
 
@@ -53,55 +71,177 @@ Each stack adds options of its own:
 | --- | --- | --- | --- |
 | `module` | Go | `github.com/splicewire/go-connector` | the module path generated imports use |
 | `crate` | Rust | `splicewire-connector` | the package name; the library name is the same with `_` for `-` |
-| `methods` | both | `[]` | per `"VERB /path"` overrides: `name`, and `returns: raw`. Empty until a derived name or return is wrong |
+| `methods` | both | `[]` | per `"VERB /path"` overrides of a registered operation: `name`, and `returns: raw`. Empty until a derived name or return is wrong |
+| `deny` | both | `[]` | globs over that stack's own emitted paths. The resolver does not read it, and the PHP stack's globs are not carried over |
+
+**The `methods` option.** `name` renames the operation's primary method and leaves its variants' names alone.
+`returns: raw` makes every method of the operation that would return a record return the raw response; a `result`
+hint is the host's own instruction and stands, and the declared refusals stay. An override stops generation when it
+names an operation the registry does not list, holds a key other than `name` and `returns`, gives a name that is not
+an identifier or a `returns` other than `raw`, or sets `returns: raw` where no method returns a record, so that it
+would change nothing. The option is never given to the PHP generator. The parity comparison (section 2) is given it,
+and does not compare a name or a return it overrides.
 
 ## 2. The surface description
 
-One resolver turns the inputs into a language-neutral description. Both emitters and the corpus read only this.
-Closed sets below are PHP backed enums in the resolver.
+One resolver, `SurfaceResolver::resolve($model, $options)`, turns the inputs into a language-neutral description. Both
+emitters and the corpus read only this. It writes no file and knows no language. Closed sets below are PHP backed
+enums in the resolver.
 
 ```
-Surface   { contract: 1, services[], types[], enums[], refusals[] }
-Service   { domain, methods[] }                    domains in registry order; methods in registry order
-Request   { key: "VERB /path", verb, path, name, pathArgs[], queryArgs[], body }
-Body      { kind: none | json | collapsed | multipart, args[], fileArg? }
-Arg       { name, wire, type, required, unset, location: path | query | queryFamily | body | part }
-Method    { name, request, binds{argName: constant}, returns, refusals{status: typeName}, doc }
+Surface   { contract: 1, counts, services[], types[], enums[], refusals[] }
+Service   { domain, requests[], methods[] }
+Request   { key: "VERB /path", verb, path, name, pathArgs[], queryArgs[], body, dropped[] }
+Body      { kind: none | json | collapsed | multipart, args[], members[], fileArg? }
+Member    { wire, arg, echo? }
+Arg       { name, wire, type, required, unset, location: path | query | queryFamily | body | part, facets[]?, doc? }
+Dropped   { wire, reason: nameTaken | notAnIdentifier }
+Method    { name, request, binds{argName: constant}, returns, refusals[], doc }
 Returns   { kind: raw | record | recordList | json | string, type?, path?, required[]? }
+Refusal   { status, type, required[] }
+Type      { name, source, fields[], doc? }         a field is { name, type, doc? }
+Enum      { name, source, backing: string | int, cases[] }
+T         { kind, name?, boxed?, inner? }
 ```
 
-- `Request.name` is the PHP request class name from `SdkNaming::classNameFor()`.
-- `Arg.name` is a lowerCamel identifier; `Arg.wire` is the exact wire key and is never derived from `name`.
-- `Arg.unset` is the JSON value the PHP client sends when the caller leaves an optional argument out (section 4).
-- A request has one primary method and one more per `variants` entry.
+- `Request.name` is the PHP request class name from `SdkNaming::classNameFor()`, the one piece of code the resolver
+  shares with the PHP generator. `Method.request` is the request's `key`.
+- `Arg.name` is the name a PHP caller writes on the primary method: the constructor parameter's name, or the name
+  `resource.parameters` gives it. An argument the primary method binds, or one behind a resource-level `body` hint,
+  keeps the constructor name. It is a lowerCamel identifier, and the corpus keys arguments by it (section 9).
+- `Arg.wire` is the exact wire key and is never derived from `name`. The one argument of a collapsed body has no key,
+  so its `wire` is empty. A family argument's `wire` is its prefix, and its `facets` are the keys the spec declares for
+  it, sorted.
+- `Arg.required` says the PHP constructor parameter has no default, and `Arg.unset` is that default: the JSON value the
+  PHP client sends when the caller leaves the argument out (section 4). A path argument and the multipart file are
+  always required. A query argument never is.
+- `Arg.doc` is the spec's description where it has one. A family's lists its facets.
+- `Body.args` are the arguments a caller passes. `Body.members` is what a JSON or multipart body holds, in the order
+  PHP sends it: each member's wire key and the name of the argument that fills it. A member with `echo: true` is filled
+  by a path argument and is not an argument of its own (section 4). A collapsed body has no members. `Body.fileArg`
+  names the multipart argument that is the file.
+- `Request.dropped` lists the query parameters no client sends (section 3).
+- `T` is a neutral type. Its `kind` is one of `string`, `uuid`, `int`, `float`, `bool`, `timestamp`, `bytes`, `json`,
+  `file`, `list`, `map`, `optional`, `record` and `enum`. A `list`, a `map` and an `optional` carry `inner`; a `record`
+  and an `enum` carry the emitted `name`. `boxed: true` marks a reference that closes a cycle (section 5). `file` is
+  the multipart file argument and nothing else.
+- `Type.source` and `Enum.source` are the component's name in the spec, and `name` is the emitted name (section 3).
+  An enum's `cases` are its values.
+- `Method.refusals` are the refusals the operation declares: the status as a string, the emitted type, and the members
+  a body must hold to be one (section 6). `Surface.refusals` names each refusal type once, in the order first declared.
+- `Method.binds` is keyed by `Arg.name`. A request has one primary method and one more per `variants` entry.
+- `counts` holds what the manifest records (section 8).
 
-**Parity.** A test compares the description with `SplicewireClientGenerator`'s output for every registered operation:
-domain, request class name, argument names and order, wire keys, which arguments are required, and method names. The
-test reads the PHP client frozen beside the model in `tests/Codegen/Polyglot/Fixtures/flagship-sdk/`, which the host's
-`sdk:capture-model` command generates from that model and those options. This package cannot generate it: the `data`
-and `adapters` options name classes only the host installs. The test shares no code with the generator.
+**Order.** Services are in registry order, and a service's requests and methods are in the order the registry lists
+its operations. Types and enums are in model order. The PHP generator writes its resources, and each resource's
+methods, in the model's order, so the comparison below pairs requests by key and does not require the two orders to
+agree.
+
+Measured on the fixture (`splicewire/splicewire-app` `5e765013a7`, 2026-12-06): 24 services, 96 requests, 101 methods,
+87 record types, 14 enums and 1 refusal type. 93 fields of those records are untyped JSON at some depth, and 7 query
+parameters are dropped.
+
+**Parity.** `Parity\SurfaceParity::differences()` compares the description with the PHP client
+`SplicewireClientGenerator` writes from the same model and options, and returns one line per difference. An empty list
+is the proof. The PHP side is read out of the generated files by `Parity\PhpClientReader`, a parser that shares no code
+with the generator, reads the code and never the options, and stops (`UnreadablePhpClient`) at a shape it does not
+know rather than skipping it. The reader reads which property a request sends for each wire key and placeholder; the
+comparison judges whether it is the right one.
+
+Compared, both ways: the services and their request classes; for a request its verb, its path and the argument that
+fills each placeholder, every constructor argument by position (name, required, value when unset, type), its body kind
+and members in order, and its query parameters and families; for each of its methods, in order, the name, the bound
+arguments, how the result is read, and the refusals PHP dispatches.
+
+Not compared, because the PHP client has no counterpart or does not carry it in its code:
+
+- the record and enum types, and so the record a typed method returns (PHP reads responses through hand-written
+  adapters);
+- the raw method PHP writes beside a typed one, and `typedAliases`;
+- the payload a resource-level `body` hint builds;
+- a family's facets, and descriptions;
+- what a method returns where PHP has no typed method, and the refusals of a method PHP gives no dispatch.
+
+Both classes sit in `src/`, so a host runs the same comparison on a client it has just generated:
+`SurfaceParity::differences(SurfaceResolver::resolve($model, $options), PhpClientReader::read($files), $options['methods'] ?? [])`.
+This package's test reads the PHP client frozen beside the model in `tests/Codegen/Polyglot/Fixtures/flagship-sdk/`,
+which the host's `sdk:capture-model` command generates from that model and those options. This package cannot
+generate that client: the `data` and `adapters` options name classes only the host installs. On small constructed
+models the tests run the real generator, which is where a hint changed on one side only is shown to fail.
 
 ## 3. Methods and arguments
 
 **Method name.** PHP emits a raw method and, for most operations, a typed one. Go and Rust emit one method. Its neutral
-name is the PHP typed method name where PHP emits a typed method, otherwise the PHP raw method name. A `methods`
-override replaces it.
+name is the PHP typed method name where PHP emits a typed method, otherwise the PHP raw method name. PHP emits a typed
+method when the hint has `result` or `adapter`, or when the host's `data` option has an entry for the component the
+operation returns. So the name follows the host's `data` option: mapping one more component there renames that
+operation's method in Go and Rust. The typed name is the hint's `typed`. Without one it is the raw name less a trailing
+singular of the domain (`getComposition` is `get` in `Compositions`), or the raw name with `Typed` where it does not
+end with one or is nothing but one. A `typed` or `typedAliases` hint on a method PHP has no typed method for stops generation. A `methods`
+override replaces the primary method's name (section 1).
 
-**Arguments.** They follow the PHP request constructor: path arguments in path order, then body arguments, then query
-arguments. A parameter is a path argument when the path interpolates `{name}` and a query argument otherwise, which is
-the PHP generator's rule. The wrapping model source records each parameter's OpenAPI `in:` (`meta.parameterLocations`);
-an operation with a `header` or `cookie` parameter stops generation. `pathParams` and `resource.parameters` rename
-arguments as they do in PHP. A bracketed query family (`filter[status]`, `filter[kind]`) is one argument named for the
-prefix.
+**Arguments.** They follow the PHP request constructor: path arguments in path order, then body arguments in the
+body's field order, then query arguments in spec order, then one argument per bracketed query family. A parameter is a
+path argument when the path interpolates `{name}` and a query argument otherwise, which is the PHP generator's rule.
+The wrapping model source records each parameter's OpenAPI `in:` (`meta.parameterLocations`). Generation stops for a
+`header` or `cookie` parameter, for an `in:` that disagrees with the path, for a placeholder no parameter is named for,
+and for path parameters the spec lists in an order other than the path's. `pathParams` renames a path argument and
+`resource.parameters` renames any argument, as they do in PHP. An entry of either, or of `bind`, that names no argument
+stops generation, and so does a variant that names an argument differently from its primary method. A bracketed query
+family (`filter[status]`, `filter[kind]`) is one argument named for the prefix.
 
-**Signature.** Path arguments are positional. Every other argument is a field of one input value per request, named
-`<Request.name>Input`. The input is left out of the signature when the request has no body and no query arguments.
+**Argument types.** A path argument is a string, a uuid, an int or an enum. A query argument is one of those, a float
+or a bool, or a list of them. A multipart part is any of those scalars, or a list of strings, numbers, enums or JSON
+values. A JSON body argument is any type of section 5. Two shapes have no wire form to copy and stop generation: an
+argument the model resolves to a scalar through a literal or an alias, which PHP types as an array; and a boolean
+multipart part that may be left out, which the PHP client sends as a boolean and not as `1` or `0`, and which its HTTP
+library refuses.
+
+**Names PHP keeps.** The PHP generator keeps eight names for its HTTP library's request: `config`, `headers`, `query`,
+`method`, `connector`, `middleware`, `response` and `body`. A JSON body member or a multipart part with one of them
+takes the suffix `Field` in PHP (`config` is `configField`), and the surface names it the same way;
+`resource.parameters` can give the caller's name back (`configField: config`). PHP renames nothing else. So a path
+argument (after `pathParams`), a query argument, a query family or a `collapseBody` name with one of the eight stops
+generation: the PHP request class would declare a property its base class already has, and there is no PHP request to
+match.
+
+Measured 2026-12-06 against `saloonphp/saloon` 4.5.2, the version the flagship installs, by generating such a request
+and loading it: a query parameter named `query`, `headers` or `config` is a fatal error at class load, and so is a path
+parameter named `method`. On the fixture no argument is in that position: 0 of the 305 constructor parameters in the
+102 request files of the frozen PHP client have such a name, and of the surface's 303 arguments the one named with one
+of the eight is the body argument a caller writes as `config` and PHP constructs as `configField`
+(`POST /splice/tower/grounding/coherence`).
+
+Known gap, not closed here: that version's request declares nine more properties the generator's list lacks
+(`authenticator`, `mockClient`, `allowBaseUrlOverride`, `throwOnMaxTries`, `useExponentialBackoff`, `retryInterval`,
+`tries`, `middlewarePipeline` and `delay`). A member with one of those names would be a broken PHP class in any
+position. The resolver follows the generator's list and does not stop for them. No constructor parameter of the
+fixture has one.
+
+**Parameters no client sends.** The PHP request has no argument for a query parameter whose camel-cased name is not an
+identifier (`fields.name`, `2fa`) or is already the name of another argument (`per_page` beside `perPage`). PHP leaves
+it out without a message. The surface leaves it out too, lists it under `Request.dropped` with the reason, and the
+manifest counts them, so the omission is a number someone can read. On the fixture 7 list operations declare the page
+size twice, as `perPage` and as `per_page`; those are its 7 dropped parameters.
+
+**Signature.** Path arguments are positional. Every other argument is a field of one input value per request. Rust has
+a module per domain and names it `<Request.name>Input`. Go has one `api` package, and a request class name is unique
+only within a domain (`GenerateComposition` is a request of both Compositions and Studio), so Go names it
+`<Domain><Request.name>Input`. The input is left out of the signature when the request has no body argument and no
+query argument.
 
 **Binds.** A method with `bind` sends the bound constant for that argument. If the caller sets the same field to a
-different value the method returns a configuration error before sending.
+different value the method returns a configuration error before sending. The file of an upload cannot be bound.
 
-**Collisions.** Two methods in one service, or two types, whose names are equal after the language's casing stop
-generation. The fix is a `methods` override, never an automatic suffix.
+**Uploads.** The file of a multipart request is one argument, which `resource.parameters` may rename. The PHP request
+has a second parameter for the file's name (`fileName`); in Go and Rust the file value carries its own name, so a
+rename of `fileName` is ignored, and a path or body argument with that name stops generation.
+
+**Collisions.** Names are compared as Go and Rust will have them: letters and digits only, case ignored. Generation
+stops for two requests of one domain with one class name (PHP writes one file over the other), two arguments of one
+request, two methods of one service, two emitted types (records and enums together), two fields of one record, two
+cases of one enum, and a Go input name that is an emitted type's name. The fix for a method is a `methods` override,
+never an automatic suffix.
 
 ### Casing and keywords
 
@@ -120,8 +260,10 @@ Go applies a closed initialism table when casing: `Id→ID`, `Url→URL`, `Uri�
 raw and take a trailing underscore.
 
 **Type names.** A type is named for its component's short name. The spec hash-suffixes some components
-(`Name__<64 hex>`); the suffix is dropped. If dropping it collides with another component, the type keeps the first
-eight hex digits as `Name_<8 hex>`.
+(`Name__<64 hex>`); the suffix is dropped. If any other component of the model has that short name, whether or not a
+registered operation reaches it, the type keeps the first eight hex digits as `Name_<8 hex>`. The name is settled
+against the whole model so that registering one more operation never renames an existing type. On the fixture 273 of
+the model's 562 components carry the suffix, and no two hashes under one short name agree in their first eight digits.
 
 ## 4. The wire
 
@@ -141,8 +283,16 @@ eight hex digits as `Name_<8 hex>`.
 which is `null` for an optional nullable property); otherwise `null` for a string, uuid, int, float, bool or enum;
 otherwise `[]`. This is `SplicewireClientGenerator`'s rule, including its odd corner: an optional `timestamp` or `json`
 argument with no declared default sends `[]`. The corpus work lists every argument that corner reaches, so it is a
-measured number before anyone decides whether PHP should change. A body argument that shares its wire name with a path
-argument takes the path argument's value, as in PHP. An unset collapsed body is `[]`.
+measured number before anyone decides whether PHP should change. A declared default makes a body argument optional
+whatever its type. A query argument is always optional, and a family argument is `[]` when unset. The PHP generator
+would also read a default declared under a family's `prefix[]` key; the resolver does not, and the comparison would
+report it. The fixture has none. An unset collapsed body is `[]`.
+
+**A body member a path argument fills.** A body member whose PHP constructor name equals a path argument's is not an
+argument: the body sends the path argument's value under the member's wire key, as PHP does. The test is on the
+constructor name, after camel-casing and the `pathParams` rename, and not on the wire key. The surface marks the member
+`echo`. A body argument sent under a wire key the path interpolates stops generation, because PHP would build the path
+from the body argument.
 
 Measured on `splicewire/laravel-connector` `bfe8a1c0f1`, 2026-12-06: `new UpdateFragment('id-1', name: 'x')` has the
 body `{"id":"id-1","name":"x","slug":null,…}` with all 15 unset members present as `null`, and
@@ -173,9 +323,18 @@ unset parameters absent.
   both a missing member and `null` to the unset value.
 - **Enums accept values they do not know.** A Go enum is a named string, so an unknown value passes through. The Rust
   emitter writes `Serialize` and `Deserialize` by hand so `Unknown` keeps the value it received.
-- **Cycles.** The emitter finds reference cycles among records and breaks each at the field that closes it, in model
-  order, so the choice is deterministic.
-- **Untyped fields are counted.** The manifest records how many fields fell back to untyped JSON (section 8).
+- **What is emitted.** A record or an enum is emitted when a registered operation reaches it: through an argument, a
+  record it returns, a declared refusal, or a field of a record already reached. A `result` hint and a raw return
+  reach nothing. A reference to a component the model does not have stops generation.
+- **Types are resolved once, in the surface.** A reference to an alias is the aliased type, and an alias that leads
+  back to itself is `json`. An enum backed by anything but a string or an int is `json` and is not emitted. An
+  optional of an optional is one optional.
+- **Cycles.** The resolver, not each emitter, finds reference cycles among the reached records, so both languages
+  break at the same field. It walks the records depth first in model order, each record's fields in order, and marks
+  the field that leads back to a record still being walked (`boxed`). Only a direct or an optional reference is marked:
+  one inside a list or a map needs no indirection.
+- **Untyped fields are counted.** The manifest records how many fields fell back to untyped JSON at any depth
+  (section 8). On the fixture that is 93 fields of the 87 emitted records.
 - **Decoding** ignores members a type does not declare. A required member that is missing is the zero value in Go and
   a decode error in Rust; each language keeps its own convention.
 
@@ -184,9 +343,12 @@ unset parameters absent.
 A method's return is resolved in this order:
 
 1. A `result` hint: untyped JSON (or a string when the hint's type is `string`) taken at `result.path`, or the whole
-   body when there is no path. When `result.required` names members, a value without them is a decode error.
-2. The model names a component under the `data` envelope: that type, or a list of it when the operation returns many.
-3. Otherwise the raw response: status, headers and body bytes.
+   body when there is no path. When `result.required` names members, a value without them is a decode error. A type
+   other than `array` and `string` stops generation, as it does in PHP. The hint's other keys are not read.
+2. The model names a component under the `data` envelope, and it is a record or an alias of one: that type, or a list
+   of it when the operation returns many. A `methods` override with `returns: raw` replaces this return and no other.
+3. Otherwise the raw response: status, headers and body bytes. This includes a component that is not a record, such as
+   an enum or an alias of a list.
 
 A list method returns the items. It does not page: the caller passes `page` and `perPage` as in PHP.
 
@@ -201,8 +363,12 @@ languages:
 | Decode | a 2xx body that does not decode to the return type | the response |
 
 One refusal type is emitted per declared component. A caller reaches it with `errors.As` in Go and
-`Error::refusal::<T>()` in Rust. The emitter applies the PHP generator's rule: a refusal whose required members are all
-generic error keys (`success`, `message`, `errors`, `data`, `statusCode`, `meta`) stops generation.
+`Error::refusal::<T>()` in Rust. Every method of an operation carries the refusals the operation declares
+(`meta.errors`), its variants and its raw-returning methods included. The resolver applies the PHP generator's rule: a
+refusal whose required members are all generic error keys (`success`, `message`, `errors`, `data`, `statusCode`,
+`meta`) stops generation. A refusal that names anything but a record of the model stops it too. The PHP generator also
+requires a `data` entry for a refusal's component; the resolver does not, because Go and Rust build the type from the
+spec.
 
 Each request also has a public builder that returns the unsent request, so a caller who needs headers or pagination
 members sends it through the runtime and reads the raw response.
@@ -248,8 +414,9 @@ splicewire/go-connector                      splicewire/rust-connector
 builds one client. In Go, `splicewire.New(baseURL, opts...)` returns the generated `*api.Client`.
 
 **Manifest.** Each stack writes `MANIFEST.json` at the repository root. It holds the stack id, the contract version,
-the sorted list of generated paths, and counts: services, requests, methods, types, enums, refusals and untyped
-fields. It holds no timestamp and no commit id, so two runs over the same inputs are byte-identical.
+the sorted list of generated paths, and the surface's `counts`: services, requests, methods, types, enums, refusals,
+untyped fields and dropped parameters. It holds no timestamp and no commit id, so two runs over the same inputs are
+byte-identical.
 
 **Header.** Every generated Go file begins `// Code generated by splicewire-client-go. DO NOT EDIT.` Every generated
 Rust file begins `// @generated by splicewire-client-rust. Do not edit.`
@@ -313,6 +480,10 @@ the request and answers with a canned body, and compare with `expect`:
 - A non-2xx response is always an error. PHP's raw methods return the response and only its typed methods throw.
 - Typed values are generated from the spec's components. PHP's typed methods return hand-written spine classes.
 - A query family's values are strings. PHP accepts any value there, including a nested array.
+- A declared refusal is told apart on every method. PHP tells one apart only in a typed method that has no `result`
+  hint.
+- Services and their methods are in registry order. PHP's resources and their methods are in the model's order.
+- An upload's file carries its own file name. PHP takes the name as a second argument.
 
 ## 11. Version 1 leaves out
 
@@ -332,3 +503,53 @@ the request and answers with a canned body, and compare with `expect`:
 - Automatic paging and parsed timestamps.
 - Typed unions, intersections and unnamed records.
 - A way to send "absent" for a body member (ADR-0248, decision 3).
+
+## 12. Why generation stops
+
+The resolver stops with an `UncoveredShape` whose message is `[VERB /path] detail (reason)`. The reason is a case of
+the backed enum `UncoveredReason`. The list is closed: contract version 1 has these 35, each has a constructed case in
+`tests/Codegen/Polyglot/SurfaceResolverRefusalTest.php`, and adding or removing one is a change to this document. None
+occurs among the fixture's 96 registered operations, which the resolver proves by returning a surface for them.
+
+| Reason | Stops for |
+| --- | --- |
+| `includeOption` | The options carry `include`, which the PHP stack removed in favour of the `domains` registry. |
+| `domainsNotRegistry` | `domains` is not a map of domain name to a list of `"VERB /path"` keys. |
+| `registeredTwice` | One operation is registered twice, in one domain or in two. |
+| `registeredOperationMissing` | The registry lists operations the model does not have. The message lists every one. |
+| `modelNotPolyglot` | A registered operation lacks a `meta` key the polyglot model source writes, or the key does not fit its `params`. |
+| `methodsOverride` | A `methods` override names an operation that is not registered, holds a key other than `name` and `returns`, or changes nothing. |
+| `danglingReference` | A type reached from a registered operation references a component the model does not have. |
+| `headerOrCookieParameter` | A parameter the spec places in a header or a cookie. |
+| `unnamedParameter` | A parameter the spec declares and the model does not carry, or carries without a name. |
+| `requestMediaType` | A request media type other than JSON and multipart form data, or a body whose own media type the spec does not list. |
+| `stream` | The operation streams, or the host had no route to read for it. |
+| `argumentType` | An argument whose type has no wire form where it is sent: a path, a query string or a multipart part. |
+| `collapsedMultipart` | `collapseBody` on an operation whose body is multipart. |
+| `placeholderWithoutParameter` | The path holds a placeholder no parameter is named for, or one the PHP generator does not read as a placeholder. |
+| `pathOrder` | The spec lists the path parameters in an order other than the path's. |
+| `parameterNameTwice` | Two parameters of one operation share a name. |
+| `locationDisagrees` | The spec places a parameter in the query that the path interpolates, or in the path one it does not. |
+| `argumentNameTwice` | Two arguments of one request share a name, or are equal once cased. |
+| `argumentNameNotIdentifier` | An argument's name is not an identifier. |
+| `reservedArgumentName` | A path, query or whole-body argument has a name the PHP generator keeps for its HTTP library's request. |
+| `familyNameTaken` | A bracketed query family's name is another argument's name, or two prefixes camel-case to one name. |
+| `collapseNameTaken` | The `collapseBody` name is a path argument's name. |
+| `bodyWireIsPlaceholder` | A body argument is sent under a wire key the path interpolates; PHP would build the path from the body argument. |
+| `multipartFileMissing` | `multipartFile` names a member that is not a body argument. |
+| `hintNamesNoArgument` | A `pathParams`, `parameters` or `bind` entry names no argument of the request. |
+| `variantRenamesArgument` | A variant gives an argument a name other than the one the primary method gives it. |
+| `requestNameTwice` | Two requests of one domain share a request class name; PHP writes one file over the other. |
+| `typedNameWithoutTypedMethod` | A `typed` or `typedAliases` hint on a method PHP has no typed method for. |
+| `resultType` | A `result` hint the PHP generator rejects: a type other than `array` and `string`, or a malformed `path` or `required`. |
+| `genericRefusal` | A declared refusal whose required members are all generic error keys, so no response could be told apart by them. |
+| `methodNameTwice` | Two methods of one service. |
+| `typeNameTwice` | Two emitted types, records and enums together. |
+| `fieldNameTwice` | Two fields of one emitted record, or a field with no letter or digit to name it by. |
+| `enumCaseTwice` | Two cases of one emitted enum, or a case with no letter or digit to name it by. |
+| `inputNameIsTypeName` | A request's Go input name, `<Domain><Request.name>Input`, is an emitted type's name. |
+
+Some of these stop where the PHP generator writes something today, and mark a place the PHP client itself is wrong
+rather than a choice made for Go and Rust. Among them: `reservedArgumentName` (a class that does not load), the
+optional boolean part under `argumentType` (a value the HTTP library refuses), `requestNameTwice` (one file written
+over another), and `argumentNameTwice` for two body members (one value sent for both).
