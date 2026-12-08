@@ -17,7 +17,7 @@
  * The PHP client needs Saloon and the hand-written connector of `splicewire/laravel-connector`, which this package
  * does not install. `--autoload=` names a Composer autoloader that has both: a `splicewire/splicewire-app` checkout's
  * `vendor/autoload.php` does. The calls run in a second process under that autoloader
- * (tests/record-wire-corpus-child.php), with the model's generated client loaded ahead of the installed one. Nothing
+ * (resources/polyglot-record-wire-corpus-child.php), with the model's generated client loaded ahead of the installed one. Nothing
  * is sent anywhere: the client's HTTP handler is replaced by one that keeps the request and answers `200`.
  *
  * It exits 2, naming what is missing, without the autoloader or a class the client needs. It never skips a model and
@@ -26,6 +26,7 @@
  */
 
 use Splicewire\Beam\Codegen\Polyglot\Conformance\Corpus;
+use Splicewire\Beam\Codegen\Polyglot\Conformance\CorpusRecording;
 use Splicewire\Beam\Codegen\Polyglot\Conformance\WireCase;
 use Splicewire\Beam\Tests\Codegen\Polyglot\Conformance\WireCorpusModels;
 
@@ -112,7 +113,7 @@ foreach ($models as $model) {
         'out' => $out,
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR));
 
-    $process = proc_open([PHP_BINARY, __DIR__.'/record-wire-corpus-child.php', $job], [1 => STDOUT, 2 => STDERR], $pipes);
+    $process = proc_open([PHP_BINARY, CorpusRecording::CHILD, $job], [1 => STDOUT, 2 => STDERR], $pipes);
     $status = is_resource($process) ? proc_close($process) : 1;
 
     if ($status === 2) {
