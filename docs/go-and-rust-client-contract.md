@@ -396,7 +396,7 @@ the model's 562 components carry the suffix, and no two hashes under one short n
 | Collapsed body | the one argument is the body, sent as given |
 | Multipart body | the file argument is one part with a file name. A list is one part per element under the same name, and an unset or empty list adds no part. A null scalar is left out. A boolean is `1` or `0`. In a list of JSON values an element is written as it is when it is a string and in decimal when it is a whole number. Any other element (null, a boolean, a fraction, a list, an object) is a configuration error, because it has no one spelling in a part |
 | No body | no body and no `Content-Type` |
-| Headers | `Accept: application/json` always. `Content-Type` comes from the body kind and is never set client-wide |
+| Headers | `Accept: application/json` always. `User-Agent` always: the client's name and its version (section 7). `Content-Type` comes from the body kind and is never set client-wide |
 | Auth | bearer: `Authorization: Bearer <token>`. Guest: `X-Guest-Token: <token>`. Never both. A client with no token sends neither |
 
 **The `unset` value** of an optional argument is, in order: the default the spec declares for it (`meta.parameterDefaults`,
@@ -585,6 +585,24 @@ The runtime is hand-written, small, and has no generated code in it.
   behaviour.
 - TLS is verified by the client the runtime builds, and no setting turns that off. A caller's own HTTP client or
   transport keeps its own settings.
+- **The client names itself.** Every request the runtime builds carries `User-Agent`: the client's name, a `/` and its
+  version, which is `splicewire-go-connector/<version>` in Go and `splicewire-rust-connector/<version>` in Rust. The
+  value is a public constant, `runtime.UserAgent` in Go and `runtime::USER_AGENT` in Rust. The Go version is
+  `runtime.Version`, kept by hand, and a release is tagged `v` and that number. The Rust version is the crate's. The
+  header is set before the transport seam, so the `Recorder`, a caller's own HTTP client and a custom transport are
+  all given it, and a package that sends through a framework's HTTP client sends it in place of the framework's own
+  name. No setting changes it. The API names a sign-in token after the `User-Agent` of the request that asked for it.
+  Without this rule a Go client's token is named for `net/http` and a Rust client's has no name. Section 9 does not
+  compare the header.
+- **A call is sent once.** The runtime sends each request one time and returns what happened. It does not send again
+  after a transport error, a timeout or any status, `Retry-After` included, and it has no setting that would. A write
+  sent twice is two writes, and the runtime cannot know that the first did not arrive; a caller that wants another
+  attempt calls again. The rule is the runtime's. The HTTP library under it keeps its own handling of a connection:
+  `net/http` and `reqwest` write a request again on another connection when the first could not have delivered it to
+  the server (a kept-open connection the server had closed, an HTTP/2 stream the server refused), and `net/http` also
+  a `GET` on a reused connection that got no byte of an answer. Neither writes again a `POST`, `PUT`, `PATCH` or
+  `DELETE` the server may have received. A caller's own HTTP client or transport keeps its own behaviour, and a
+  package that sends through a framework's HTTP client holds the framework to one attempt.
 - **What an error and a client print.** An error's text never holds a token, a response body or a base URL that was
   refused, which may hold a key or a password the caller should not have put in it. A client that is printed or
   formatted shows its base URL and which kind of token it has, never the token.
@@ -958,6 +976,8 @@ replayed. The Go replay runs with `go test`; `go test -v ./conformance/` prints 
   hint.
 - Services and their methods are in registry order. PHP's resources and their methods are in the model's order.
 - An upload's file carries its own file name. PHP takes the name as a second argument.
+- The Go and Rust clients name themselves in `User-Agent` (section 7). The PHP client sets none, so its requests
+  carry its HTTP library's.
 
 ## 11. Version 1 leaves out
 
