@@ -8,8 +8,9 @@
 Two rules decide every question this document leaves open:
 
 - **The PHP client is the oracle.** For the same arguments, a Go or Rust request equals the PHP request on method,
-  path, query, body and auth header. Where this document and the wire corpus disagree, the corpus is right and this
-  document is corrected in the same change.
+  path, query, body and auth header, apart from the differences section 10 lists. The wire corpus holds that for
+  every case it records, and section 9 says what its values keep clear of. Where this document and the wire corpus
+  disagree, the corpus is right and this document is corrected in the same change.
 - **Generation refuses rather than guesses.** A name collision, an operation the registry lists but the spec lacks, or
   a shape this document does not cover stops generation with a message naming what was being written and one of the
   reasons section 12 lists. Nothing is renamed silently. One thing is left out without stopping, because PHP leaves it
@@ -166,19 +167,25 @@ parameters are dropped.
 is the proof. The PHP side is read out of the generated files by `Parity\PhpClientReader`, a parser that shares no code
 with the generator, reads the code and never the options, and stops (`UnreadablePhpClient`) at a shape it does not
 know rather than skipping it. The reader reads which property a request sends for each wire key and placeholder; the
-comparison judges whether it is the right one.
+comparison judges whether it is the right one. Four things are read whole, statement by statement, so that PHP which
+sends something else cannot give the same facts: `defaultQuery()`, each part of a multipart body, the constructor
+call of a raw method, and the call a typed method or an alias forwards with. A typed method or an alias forwards in
+one form only, its own parameters, each once and in order, and the reader stops at any other.
 
 Compared, both ways: the services and their request classes; for a request its verb, its path and the argument that
 fills each placeholder, every constructor argument by position (name, required, value when unset, type), its body kind
 and members in order, and its query parameters and families; for each of its methods, in order, the name, the bound
-arguments, how the result is read, and the refusals PHP dispatches.
+arguments, how the result is read, and the refusals PHP dispatches; and every argument a method takes and passes on:
+the raw method's own parameter and the typed method's in the same position (name, required, value when unset, type),
+and for a member of the payload a resource-level `body` hint builds, whether it may be left out and what is sent when
+it is.
 
 Not compared, because the PHP client has no counterpart or does not carry it in its code:
 
 - the record and enum types, and so the record a typed method returns (PHP reads responses through hand-written
   adapters);
-- the raw method PHP writes beside a typed one, and `typedAliases`;
-- the payload a resource-level `body` hint builds;
+- what the raw method PHP writes beside a typed one returns, and the names `typedAliases` adds (the reader holds an
+  alias to the one form above and to the parameters of the method it names);
 - a family's facets, and descriptions;
 - what a method returns where PHP has no typed method, and the refusals of a method PHP gives no dispatch.
 
@@ -583,8 +590,10 @@ The runtime is hand-written, small, and has no generated code in it.
   the redirect names, because an HTTP client drops `Authorization` on the way to another host and forwards any other
   header, and it would send a `POST` again as a `GET`. A caller's own HTTP client or transport keeps its own
   behaviour.
-- TLS is verified by the client the runtime builds, and no setting turns that off. A caller's own HTTP client or
-  transport keeps its own settings.
+- TLS is verified by the client the runtime builds, and no setting turns that off. In Go that client has a
+  transport of its own with every setting written out. It is not `http.DefaultTransport` and not a copy of it, which
+  any package in the process can replace or tell to skip the check. A caller's own HTTP client or transport keeps its
+  own settings.
 - **The client names itself.** Every request the runtime builds carries `User-Agent`: the client's name, a `/` and its
   version, which is `splicewire-go-connector/<version>` in Go and `splicewire-rust-connector/<version>` in Rust. The
   value is a public constant, `runtime.UserAgent` in Go and `runtime::USER_AGENT` in Rust. The Go version is
@@ -603,9 +612,28 @@ The runtime is hand-written, small, and has no generated code in it.
   a `GET` on a reused connection that got no byte of an answer. Neither writes again a `POST`, `PUT`, `PATCH` or
   `DELETE` the server may have received. A caller's own HTTP client or transport keeps its own behaviour, and a
   package that sends through a framework's HTTP client holds the framework to one attempt.
-- **What an error and a client print.** An error's text never holds a token, a response body or a base URL that was
-  refused, which may hold a key or a password the caller should not have put in it. A client that is printed or
-  formatted shows its base URL and which kind of token it has, never the token.
+- **What an error and a client print.** An error's text is written by the runtime alone, so it can be logged. It
+  never holds a token, a response body or a value read from one, a base URL that was refused or any part of one, or
+  the text of another library's error: a transport's, a JSON decoder's or a URL parser's. Each of those can repeat
+  what it was given, and a refused base URL may hold a key or a password the caller should not have put in it.
+  - A base URL that does not parse is refused as `the base URL is not a URL`, and nothing more.
+  - A request that did not complete says `the request did not complete` and, where the runtime can tell, one more
+    thing from a closed list: `it timed out`, `the connection was not made` or, in Go, which has a context to cancel,
+    `it was cancelled`.
+  - A response that could not be read says one of four things: `the body is not JSON`, `data is not a list`,
+    `<place> does not decode as <type>` or `the response requires a non-empty string at <place>`. The place is
+    `the body`, `data`, `data[3]` or the path of a member, and the type is the one the method returns. The value
+    that was found there is never said.
+  - What is left out stays reachable in code, and printing it is the caller's choice: the cause of a transport error
+    (`errors.Is`, `errors.As` and `Unwrap` in Go, `source()` in Rust), and the response of an API error, a refusal or
+    a decode error.
+  - The rule holds however an error is printed: in Go by the verbs that print an error's text or its Go syntax
+    (`%v`, `%+v`, `%s`, `%q`, `%x`, `%X` and `%#v`), and in Rust by `Debug` as well as `Display`, because `unwrap`
+    and `expect` print `Debug`.
+  - An error about an argument the caller passed, such as one that cannot be written as JSON, may say what the
+    encoder said. It describes what the caller gave, not what a server or the network answered.
+
+  A client that is printed or formatted shows its base URL and which kind of token it has, never the token.
 - **A recording transport is part of the runtime** (`Recorder` in both languages). It keeps each request it is given
   and answers from a list of canned responses, and with `200` and `{}` once the list is empty. The runtime's own
   tests, the generated conformance tests (section 9) and a caller's tests use the same one, and none of them opens a
@@ -779,7 +807,10 @@ warnings denied is part of the proof:
   not open, are not part of it.
 - A backtick with no partner is escaped. A tab becomes four columns, and a line's indent is cut to three columns so it
   is never an indented code block.
-- Every code fence is marked `text`, and one left open is closed, so no description is compiled as a doctest.
+- Every code fence is marked `text`, and one left open is closed, so no description is compiled as a doctest. That
+  holds inside a block quote and a list item too: a fence that opens after a `>` or a list marker is written at the
+  margin, its lines lose the markers it opened after, and it ends where its container does. The text after a marker
+  keeps four columns of indent at most, because a fifth would start a code block there.
 - A description's line keeps its own length. It is the one kind of generated line that is not held to the line width.
 
 **Clippy.** The generated code passes `cargo clippy --all-targets -- -D warnings` with these allowed, and nothing
@@ -797,7 +828,9 @@ crate, exactly as written, and runs `cargo fmt --check`, Clippy as above, `cargo
 with warnings denied. For a model that has a corpus it puts the corpus beside them, and the replay has to run one
 test for each file of the corpus and replay as many cases as the corpus holds. Controls show the checks can fail: a
 generated line indented one column too far has to fail the format check, and an unused function added to
-`src/api/mod.rs` has to fail Clippy. With a corpus, a path changed in one recorded case and a query argument renamed
+`src/api/mod.rs` has to fail Clippy. For every model `cargo test --doc -- --list` has `rustdoc` name each doc test it
+finds, and none may be in `src/api/`; a doc comment with a Rust fence added to `src/api/mod.rs` has to be named in
+that list. With a corpus, a path changed in one recorded case and a query argument renamed
 in one generated service each have to fail the replay. Without `cargo` it exits 2 naming the install. Clippy's lints
 change with the toolchain, so Clippy is asserted on the toolchain the proof runs on, which the proof prints, and on no
 other. The crate's minimum Rust version (`rust-version` in `Cargo.toml`) is asserted by a build on that version, which
@@ -806,7 +839,9 @@ is the continuous-integration job's to run.
 The proof builds in a directory of its own, `target/splicewire-rust-proof`, and never in the crate's own build
 directory. Cargo takes two copies of one package that share a build directory for the same package. Measured on Cargo
 1.97.1: after a proof that built in the crate's `target`, `cargo test` in the crate ran the copy's test binary without
-building its own.
+building its own. One Rust proof runs at a time on a machine: a run holds a lock for as long as it lasts and a second
+run waits, because a model's copy is at one path (Cargo builds a package again for each path it is found at and keeps
+every build). The Go proof copies the module into a directory of its own for each run, so two Go proofs share no file.
 
 The proof runs over three surfaces: a small constructed one, a stress surface built by hand for the branches no model
 reaches, and the frozen fixture. The stress surface has no PHP client, so nothing records a corpus for it: its table
@@ -911,7 +946,9 @@ The example shows the shape; its body is cut to two of the 17 members the real r
   `{"filename": …, "content": …}`.
 - **What the values keep clear of.** A path argument's value holds unreserved URL characters only, so the corpus does
   not exercise percent-encoding (section 10). A record, a map and an untyped object are never empty, because PHP
-  holds all three as an array and sends an empty one as `[]`.
+  holds all three as an array and sends an empty one as `[]`, where Go and Rust send `{}` (section 10). A number with
+  a fraction is a whole number below 100 and a half, so the corpus does not exercise how each language writes a very
+  large number, a very small one or one with a long fraction in a query or a multipart part.
 - **`uncased`** names each method that has no case, as `{method, reason, detail}`, so a method without a case is
   never a method nobody looked at. The reasons are a closed list: `pathArgumentType` (a path argument that is not a
   string, a UUID, an integer or an enum), `pathValueReserved` (a path argument's enum has no value made of unreserved
@@ -946,7 +983,7 @@ was sent with `expect`:
 | method, path | exact strings |
 | query | decoded name and value pairs, as a multiset |
 | headers | only `accept`, `authorization`, `content-type` and `x-guest-token`, each the same on both sides or on neither; `content-type` by media type, without parameters and in any letter case |
-| JSON body | decoded values; numbers by value; member order ignored; `{}` is not `[]` |
+| JSON body | decoded values; numbers by value and exactly, so `2`, `2.0` and `2e0` are one number, `9007199254740993` is not `9007199254740992`, and no number is rounded to be compared; member order ignored; `{}` is not `[]` |
 | multipart | parts in order, by name, file name and content |
 
 A case also fails when:
@@ -957,9 +994,12 @@ A case also fails when:
 - the case records a header outside the four, which nothing would compare.
 
 A file of the corpus is refused whole when it holds a key this section does not name, another version of the
-contract, another domain's name, or neither a case nor an uncased method. What a call returns is not compared. The
-Rust replay runs with `cargo test`; `cargo test --test conformance -- --show-output` prints how many cases each domain
-replayed. The Go replay runs with `go test`; `go test -v ./conformance/` prints one line for each case.
+contract, another domain's name, an `uncased` entry that is not `method`, `reason` and `detail` alone, each a string,
+with a method and a detail that are not blank and a reason from the closed list, or neither a case nor an uncased
+method. What a call returns is not compared. The replay's own reader and comparison are tested beside it: in the same
+package in Go, and in the `harness` test binary in Rust. The Rust replay runs with `cargo test`;
+`cargo test --test conformance -- --show-output` prints how many cases each domain replayed. The Go replay runs with
+`go test`; `go test -v -run TestReplay ./conformance/` prints one line for each case.
 
 ## 10. Deliberate differences from the PHP client
 
@@ -978,6 +1018,11 @@ replayed. The Go replay runs with `go test`; `go test -v ./conformance/` prints 
 - An upload's file carries its own file name. PHP takes the name as a second argument.
 - The Go and Rust clients name themselves in `User-Agent` (section 7). The PHP client sets none, so its requests
   carry its HTTP library's.
+- An empty record, map or untyped object that a caller gives is sent as `{}`. PHP holds all three as an array and
+  sends an empty one as `[]`. A Laravel application decodes a JSON body into PHP arrays, where the two are one value,
+  so the API reads no difference; the bytes differ. An optional list or map the caller leaves unset is `[]` in all
+  three clients (section 3). The corpus keeps the values it gives non-empty (section 9), so it does not exercise the
+  difference, and a test of each runtime holds the `{}`.
 
 ## 11. Version 1 leaves out
 

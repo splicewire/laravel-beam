@@ -1,7 +1,8 @@
 # ADR-0248: Go and Rust clients are emitted by beam and held to the PHP client by a wire corpus
 
 Status: accepted (rust-go-connectors 01, 2026-12-06). The owner approved the plan and chose the repository names; every
-other point here is owner-overrulable.
+other point here is owner-overrulable. Decisions 2 and 3 and the third alternative were narrowed on 2026-12-08, after a
+second reviewer's findings (rust-go-connectors 18).
 
 ## Context
 
@@ -30,12 +31,14 @@ the default for new stacks, with one exception: hand-write where existing genera
 
 2. **One surface description feeds both emitters.** A resolver turns the model and the options into a language-neutral
    list of services, requests, methods, types and refusals. It is new code. `SplicewireClientGenerator` is not edited,
-   and a parity test compares the resolver's answer with that generator's output for every registered operation.
+   and a parity test compares the resolver's answer with that generator's output for every registered operation, on
+   what the contract lists as compared (section 2).
 
 3. **The PHP client is the oracle for the wire.** For the same arguments, a Go or Rust request carries the same
-   method, path, query, body and auth header as the PHP request. A corpus of cases records what the PHP client sends,
-   and the Go and Rust test suites replay it. Where the contract document and the corpus disagree, the corpus is right
-   and the document is corrected.
+   method, path, query, body and auth header as the PHP request, apart from the differences the contract lists
+   (section 10). A corpus of cases records what the PHP client sends, and the Go and Rust test suites replay it, so
+   the equality is proved for the cases the corpus holds. Where the contract document and the corpus disagree, the
+   corpus is right and the document is corrected.
 
    This fixes how an unset optional argument travels. Measured on `splicewire/laravel-connector` `bfe8a1c0f1`:
    `(string) (new UpdateFragment('id-1', name: 'x'))->body()` is a JSON object in which all 15 unset members are present
@@ -62,9 +65,12 @@ builds to: type mapping, naming, the runtime API, repository layout, the corpus 
   adds a JVM or a second toolchain to every regeneration, where the PHP emitters need none.
 - **Extend `SplicewireClientGenerator` to emit three languages.** Rejected: that file is under active work by other
   maps, and its PHP-only conveniences (Saloon traits, spine adapters, alias files) are most of its length.
-- **Extract the PHP generator's planning into the shared resolver now.** Deferred. The parity test gives the same
-  guarantee without editing the PHP generator. Once the Go and Rust clients are committed, replacing the PHP
-  generator's planning with the resolver is a refactor the parity test already covers.
+- **Extract the PHP generator's planning into the shared resolver now.** Deferred. The parity test holds the
+  resolver to the PHP generator without editing it, on what the contract lists as compared (section 2): the requests,
+  their arguments, bodies and queries, the methods with the arguments they take and pass on, and the refusals PHP
+  dispatches. It does not compare the record and enum types, what the raw method PHP writes beside a typed one
+  returns, the names `typedAliases` adds, a family's facets or the descriptions. Replacing the PHP generator's
+  planning with the resolver is a refactor that needs tests for those first.
 - **Omit unset optional body members in Go and Rust.** Rejected for version 1: it is the idiomatic default in both
   languages, but it makes the three clients send different bodies for the same call, and the corpus could then only
   compare after a normalisation that hides real differences. Offering absent, null and a value as three states is a
