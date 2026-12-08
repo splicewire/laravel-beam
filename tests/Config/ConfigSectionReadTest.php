@@ -283,6 +283,9 @@ class ConfigSectionReadTest extends TestCase
     public function test_a_parent_row_omits_keys_and_values_a_child_root_owns(): void
     {
         $this->nest();
+        // The host merge is shallow at the top level, so the host file's `inner` (flag only) replaced the package's and
+        // dropped `token`; the child is given it here, so its row has a key the parent's must not show.
+        config()->set('nest.inner.token', 'child-token');
         $parent = $this->read('nest');
         $pointers = array_keys($this->keys($parent));
 
