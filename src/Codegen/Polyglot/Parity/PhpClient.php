@@ -11,16 +11,16 @@ namespace Splicewire\Beam\Codegen\Polyglot\Parity;
  * @phpstan-type PhpParam array{name: string, type: string, hasDefault: bool, default: mixed}
  * @phpstan-type PhpMember array{wire: string, accessor: string, part: string, bool: bool}
  * @phpstan-type PhpRequest array{verb: string, path: string, params: list<PhpParam>, body: string, members: list<PhpMember>, collapsed: ?string, query: array<string, string>, families: array<string, string>}
- * @phpstan-type PhpArgument array{kind: string, name: ?string, wire: ?string, value: mixed}
+ * @phpstan-type PhpArgument array{kind: string, name: ?string, wire: ?string, value: mixed, optional: bool}
  * @phpstan-type PhpProjection array{type: string, path: ?string, required: list<string>}
- * @phpstan-type PhpMethod array{raw: string, typed: ?string, request: string, arguments: list<PhpArgument>, returns: string, projection: ?PhpProjection, refusals: array<int|string, list<string>>}
+ * @phpstan-type PhpMethod array{raw: string, typed: ?string, request: string, params: list<PhpParam>, typedParams: ?list<PhpParam>, arguments: list<PhpArgument>, returns: string, projection: ?PhpProjection, refusals: array<int|string, list<string>>}
  */
 final readonly class PhpClient
 {
     /**
      * @param  array<string, PhpRequest>  $requests  `Domain/Class` to the request class. `path` holds `{accessor}` where the endpoint interpolates a property; `body` is `none`, `json`, `collapsed` or `multipart`; a member's `part` is `value` in a JSON body and `file`, `list` or `scalar` in a multipart one
      * @param  array<string, string>  $aliases  `Domain/Class` of a class that only extends a request, to that request
-     * @param  array<string, list<PhpMethod>>  $methods  domain to its sending methods, in the order of the resource class. An argument's `kind` is `variable`, `constant` or `payload` (a member of the one array a `body` hint asks for); `returns` is `none` (no typed method), `one`, `list` or `projection`
+     * @param  array<string, list<PhpMethod>>  $methods  domain to its sending methods, in the order of the resource class. `params` are the raw method's own parameters and `typedParams` the typed method's, which it passes on to the raw method each once and in order; `arguments` are what the raw method passes the constructor, one for each of its parameters. An argument's `kind` is `variable` (a parameter of the method, by `name`), `constant` (`value`) or `payload` (the member `wire` of the array parameter `name` a `body` hint asks for; `optional` when it may be left out, and `value` is then what is sent in its place); `returns` is `none` (no typed method), `one`, `list` or `projection`
      */
     public function __construct(
         public array $requests,

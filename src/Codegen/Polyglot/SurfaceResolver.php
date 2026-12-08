@@ -738,10 +738,13 @@ final class SurfaceResolver
                 } else {
                     $name = (string) ($options['typed'] ?? self::typedName($raw, $domain));
                 }
-                $returns = $this->componentReturn($op, $component);
-                if ($returns->kind !== ReturnsKind::Raw) {
+                $record = $this->returnedRecord($component);
+                if ($record === null) {
+                    $returns = new Returns(ReturnsKind::Raw);
+                } else {
                     $returnsComponent = true;
-                    $returns = $rawReturns ? new Returns(ReturnsKind::Raw) : $returns;
+                    // The override is applied before the record is reached: a raw return reaches nothing.
+                    $returns = $rawReturns ? new Returns(ReturnsKind::Raw) : $this->recordReturn($op, $record);
                 }
             }
             if ($index === 0 && isset($override['name'])) {
@@ -801,20 +804,28 @@ final class SurfaceResolver
     }
 
     /**
-     * @param  array<string, mixed>  $op
+     * The record an operation's response is, or null where it is none: no response, an enum, an alias of anything but
+     * a record. Naming it reaches nothing, so a method that returns the raw response can be told to have one.
      */
-    private function componentReturn(array $op, ?string $component): Returns
+    private function returnedRecord(?string $component): ?string
     {
         if ($component === null) {
-            return new Returns(ReturnsKind::Raw);
+            return null;
         }
         if (! isset($this->records[$component]) && ! isset($this->enums[$component]) && ! isset($this->aliases[$component])) {
             $this->refuse(UncoveredReason::DanglingReference, "It returns [{$component}], which the model does not have.");
         }
-        $record = $this->recordOf(['kind' => 'ref', 'ref' => $component]);
-        if ($record === null) {
-            return new Returns(ReturnsKind::Raw);
-        }
+
+        return $this->recordOf(['kind' => 'ref', 'ref' => $component]);
+    }
+
+    /**
+     * The return of a method that returns the record, which reaches it and every type its fields name.
+     *
+     * @param  array<string, mixed>  $op
+     */
+    private function recordReturn(array $op, string $record): Returns
+    {
         $this->reachRecord($record);
 
         return new Returns(empty($op['returnsMany']) ? ReturnsKind::Record : ReturnsKind::RecordList, $this->typeNames[$record]);

@@ -7,6 +7,7 @@ use PHPUnit\Framework\TestCase;
 use Splicewire\Beam\Codegen\Polyglot\Parity\PhpClient;
 use Splicewire\Beam\Codegen\Polyglot\Parity\PhpClientReader;
 use Splicewire\Beam\Codegen\Polyglot\Parity\SurfaceParity;
+use Splicewire\Beam\Codegen\Polyglot\Parity\UnreadablePhpClient;
 use Splicewire\Beam\Codegen\Polyglot\Surface\Surface;
 use Splicewire\Beam\Codegen\Polyglot\SurfaceResolver;
 
@@ -17,6 +18,9 @@ use Splicewire\Beam\Codegen\Polyglot\SurfaceResolver;
  * An empty list proves that only if the comparison can come back non-empty, so the same test is run with one thing
  * changed in the frozen PHP source at a time, and each change must come back as the one difference it is. The
  * changes are made in memory; the fixture is never written.
+ *
+ * A change that leaves PHP the reader has no fact for (a query that is not returned, a part that sends a constant,
+ * a typed method that forwards something other than what it was given) stops the reader, naming the file.
  */
 class SurfaceParityFixtureTest extends TestCase
 {
@@ -146,6 +150,53 @@ class SurfaceParityFixtureTest extends TestCase
             'the status of a refusal' => [
                 'Resource/Compositions.php', '$response->status() === 422', '$response->status() === 409',
                 $refusal('{"409":["code","detail","stage","attempts","refusal_reason","members"]}'),
+            ],
+            'the value when unset, in the typed method alone' => [
+                'Resource/Compositions.php', "public function export(string \$id, ?string \$format = 'html'): ExportResult", "public function export(string \$id, ?string \$format = 'pdf'): ExportResult",
+                ['[Compositions::export (GET /splice/tower/compositions/{id}/export)] The argument [format] is "html" when unset in the surface and "pdf" in the PHP method [export].'],
+            ],
+            'the value when unset, in the raw method alone' => [
+                'Resource/Compositions.php', "public function exportComposition(string \$id, ?string \$format = 'html'): Response", "public function exportComposition(string \$id, ?string \$format = 'pdf'): Response",
+                ['[Compositions::export (GET /splice/tower/compositions/{id}/export)] The argument [format] is "html" when unset in the surface and "pdf" in the PHP method [exportComposition].'],
+            ],
+        ];
+    }
+
+    #[DataProvider('stops')]
+    public function test_one_change_the_reader_has_no_fact_for_stops_it(string $file, string $from, string $to, string $detail): void
+    {
+        $files = FlagshipSdkFixture::phpClient();
+        $this->assertSame(1, substr_count($files[$file], $from), 'The fixture holds the text this case changes, once.');
+        $files[$file] = str_replace($from, $to, $files[$file]);
+
+        try {
+            PhpClientReader::read($files);
+            $this->fail('The client was read.');
+        } catch (UnreadablePhpClient $unreadable) {
+            $this->assertSame($file, $unreadable->source);
+            $this->assertSame("[{$file}] {$detail}", $unreadable->getMessage());
+        }
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: string, 3: string}>
+     */
+    public static function stops(): array
+    {
+        $tags = 'Requests/Tags/ListTag.php';
+        $family = '$query["filter[{$facet}]"] = $value;';
+
+        return [
+            'a query that is built and not returned' => [$tags, 'return array_filter($query, fn ($value) => $value !== null);', 'return [];', 'defaultQuery() does not return $query without its null values.'],
+            'a query family that sends a fixed value' => [$tags, $family, '$query["filter[{$facet}]"] = \'fixed\';', 'The query family [filter[facet]] does not send the value of each facet as it is.'],
+            'a query family with a suffix after the facet' => [$tags, $family, '$query["filter[{$facet}]x"] = $value;', 'A query family is not written as prefix[facet].'],
+            'a list part that sends a fixed value for each element' => [
+                'Requests/Fragments/CreateAttach.php', "name: 'tags', value: \$value", "name: 'tags', value: 'fixed'",
+                'The list part [tags] does not send each element as it is.',
+            ],
+            'a typed method that forwards a constant' => [
+                'Resource/Compositions.php', 'ExportResult::fromResponse($this->exportComposition($id, $format))', "ExportResult::fromResponse(\$this->exportComposition(\$id, 'pdf'))",
+                'The method [export] does not pass its own parameters on to [exportComposition], each once and in order.',
             ],
         ];
     }

@@ -23,6 +23,11 @@ use PhpParser\ParserFactory;
  * cannot agree with a surface merely because both were handed the same hint. A shape it does not know stops it
  * ({@see UnreadablePhpClient}); it never skips one.
  *
+ * Read whole, statement by statement and expression by expression, so that PHP which sends something else cannot
+ * give the same facts: `defaultQuery()`, the parts of a multipart `defaultBody()`, the constructor call of a raw
+ * method, and the call a typed method or an alias forwards with. What a typed method then makes of the response is
+ * read by the calls it holds ({@see self::typed()}), not statement by statement.
+ *
  * @phpstan-import-type PhpParam from PhpClient
  * @phpstan-import-type PhpMember from PhpClient
  * @phpstan-import-type PhpRequest from PhpClient
@@ -37,6 +42,8 @@ final class PhpClientReader
     private const JSON_BODY = 'Saloon\Traits\Body\HasJsonBody';
 
     private const MULTIPART_BODY = 'Saloon\Traits\Body\HasMultipartBody';
+
+    private const MULTIPART_VALUE = 'Saloon\Data\MultipartValue';
 
     private Parser $parser;
 
@@ -186,6 +193,9 @@ final class PhpClientReader
         if (! $param->var instanceof Expr\Variable || ! is_string($param->var->name)) {
             $this->unreadable('A parameter has no plain name.');
         }
+        if ($param->byRef || $param->variadic) {
+            $this->unreadable("The parameter [{$param->var->name}] is taken by reference or gathers the rest.");
+        }
 
         return [
             'name' => $param->var->name,
@@ -210,15 +220,20 @@ final class PhpClientReader
     }
 
     /**
-     * A part of a multipart body, in one of the three forms the generator writes: the file
-     * (`new MultipartValue(name:, value:, filename:)`), a list (`...array_map(fn ($value) => new MultipartValue(…), $this->x)`)
-     * or a scalar left out when null (`...($this->x === null ? [] : [new MultipartValue(…)])`).
+     * A part of a multipart body, in one of the three forms the generator writes, each read whole: the file
+     * (`new MultipartValue(name: 'wire', value: $this->x, filename: $this->fileName)`), a list
+     * (`...array_map(fn ($value) => new MultipartValue(name: 'wire', value: $value), $this->x)`) or a scalar left out
+     * when null (`...($this->x === null ? [] : [new MultipartValue(name: 'wire', value: $this->x)])`).
      *
      * @return PhpMember
      */
     private function part(Node\ArrayItem $item): array
     {
         $value = $item->value;
+        if ($item->key !== null || $item->byRef) {
+            $this->unreadable('A multipart part is in none of the three forms the generator writes.');
+        }
+
         if (! $item->unpack && $value instanceof Expr\New_) {
             $part = $this->multipartValue($value);
             if (! isset($part['filename']) || $this->accessor($part['filename'], 'a file name') !== 'fileName') {
@@ -229,44 +244,84 @@ final class PhpClientReader
         }
 
         if ($item->unpack && $value instanceof Expr\FuncCall && $value->name instanceof Node\Name && $value->name->toString() === 'array_map') {
-            $arguments = $value->getArgs();
-            $each = $arguments[0]->value ?? null;
+            $arguments = self::positional($value->args) ?? [];
+            $each = $arguments[0] ?? null;
             if (count($arguments) !== 2 || ! $each instanceof Expr\ArrowFunction || ! $each->expr instanceof Expr\New_) {
                 $this->unreadable('A list part is not one MultipartValue for each element.');
             }
             $part = $this->multipartValue($each->expr);
-
-            return ['wire' => $part['name'], 'accessor' => $this->accessor($arguments[1]->value, "the part [{$part['name']}]"), 'part' => 'list', 'bool' => false];
-        }
-
-        if ($item->unpack && $value instanceof Expr\Ternary && $value->cond instanceof Expr\BinaryOp\Identical
-            && $value->else instanceof Expr\Array_ && count($value->else->items) === 1 && $value->else->items[0]->value instanceof Expr\New_) {
-            $part = $this->multipartValue($value->else->items[0]->value);
-            $accessor = $this->accessor($value->cond->left, "the part [{$part['name']}]");
-            // A boolean is sent as '1' or '0': `$this->x ? '1' : '0'`.
-            $bool = $part['value'] instanceof Expr\Ternary;
-            if ($this->accessor($bool ? $part['value']->cond : $part['value'], "the part [{$part['name']}]") !== $accessor) {
-                $this->unreadable("The part [{$part['name']}] tests one property and sends another.");
+            $element = self::callbackParameter($each);
+            if ($element === null || isset($part['filename']) || ! self::isVariable($part['value'], $element)) {
+                $this->unreadable("The list part [{$part['name']}] does not send each element as it is.");
             }
 
-            return ['wire' => $part['name'], 'accessor' => $accessor, 'part' => 'scalar', 'bool' => $bool];
+            return ['wire' => $part['name'], 'accessor' => $this->accessor($arguments[1], "the part [{$part['name']}]"), 'part' => 'list', 'bool' => false];
+        }
+
+        if ($item->unpack && $value instanceof Expr\Ternary) {
+            return $this->scalarPart($value);
         }
 
         $this->unreadable('A multipart part is in none of the three forms the generator writes.');
     }
 
     /**
+     * `$this->x === null ? [] : [new MultipartValue(name: 'wire', value: $this->x)]`: nothing when the property is
+     * null and one part otherwise, which sends that property, a boolean as `$this->x ? '1' : '0'`.
+     *
+     * @return PhpMember
+     */
+    private function scalarPart(Expr\Ternary $choice): array
+    {
+        $sent = $choice->else instanceof Expr\Array_ && count($choice->else->items) === 1 ? ($choice->else->items[0] ?? null) : null;
+        if ($sent === null || $sent->key !== null || $sent->unpack || $sent->byRef || ! $sent->value instanceof Expr\New_) {
+            $this->unreadable('A multipart part is in none of the three forms the generator writes.');
+        }
+        $part = $this->multipartValue($sent->value);
+        $name = $part['name'];
+
+        $guard = $choice->cond;
+        if (! $guard instanceof Expr\BinaryOp\Identical || ! self::isNull($guard->right) || ! $choice->if instanceof Expr\Array_ || $choice->if->items !== []) {
+            $this->unreadable("The part [{$name}] is not left out exactly when its property is null.");
+        }
+        $accessor = $this->accessor($guard->left, "the part [{$name}]");
+        if (isset($part['filename'])) {
+            $this->unreadable("The part [{$name}] carries a file name and is not the file.");
+        }
+
+        // A boolean is sent as '1' or '0': `$this->x ? '1' : '0'`.
+        $sends = $part['value'];
+        $bool = $sends instanceof Expr\Ternary;
+        if ($bool && (! $sends->if instanceof Scalar\String_ || $sends->if->value !== '1' || ! $sends->else instanceof Scalar\String_ || $sends->else->value !== '0')) {
+            $this->unreadable("The part [{$name}] does not send a boolean as '1' or '0'.");
+        }
+        if ($this->accessor($bool ? $sends->cond : $sends, "the part [{$name}]") !== $accessor) {
+            $this->unreadable("The part [{$name}] tests one property and sends another.");
+        }
+
+        return ['wire' => $name, 'accessor' => $accessor, 'part' => 'scalar', 'bool' => $bool];
+    }
+
+    /**
+     * `new MultipartValue(name: 'wire', value: …)`, with `filename: …` on the file: Saloon's class, built from named
+     * arguments and no others.
+     *
      * @return array{name: string, value: Node\Expr, filename?: Node\Expr}
      */
     private function multipartValue(Expr\New_ $new): array
     {
-        $named = [];
-        foreach ($new->getArgs() as $argument) {
-            if ($argument->name !== null) {
-                $named[$argument->name->toString()] = $argument->value;
-            }
+        if (! $new->class instanceof Node\Name || $new->class->toString() !== self::MULTIPART_VALUE) {
+            $this->unreadable('A part is built with something other than a Saloon MultipartValue.');
         }
-        if (! ($named['name'] ?? null) instanceof Scalar\String_ || ! isset($named['value']) || array_diff(array_keys($named), ['name', 'value', 'filename']) !== []) {
+        $named = [];
+        foreach ($new->args as $argument) {
+            $name = $argument instanceof Node\Arg && ! $argument->unpack && ! $argument->byRef ? $argument->name?->toString() : null;
+            if (! $argument instanceof Node\Arg || $name === null || isset($named[$name]) || ! in_array($name, ['name', 'value', 'filename'], true)) {
+                $this->unreadable('A MultipartValue is not built from a literal name and a value.');
+            }
+            $named[$name] = $argument->value;
+        }
+        if (! ($named['name'] ?? null) instanceof Scalar\String_ || ! isset($named['value'])) {
             $this->unreadable('A MultipartValue is not built from a literal name and a value.');
         }
         $part = ['name' => $named['name']->value, 'value' => $named['value']];
@@ -278,47 +333,110 @@ final class PhpClientReader
     }
 
     /**
-     * `defaultQuery()`: plain parameters as `$query = ['wire' => $this->accessor, …]`, then one loop per bracketed
-     * family writing `$query["prefix[{$facet}]"]`.
+     * `defaultQuery()`, whole and in this order: `$query = ['wire' => $this->accessor, …];`, one loop for each
+     * bracketed family ({@see self::family()}), and `return array_filter($query, fn ($value) => $value !== null);`.
+     * A request with no query has no such method.
      *
      * @return array{0: array<string, string>, 1: array<string, string>}
      */
     private function query(?Stmt\ClassMethod $method): array
     {
+        if ($method === null) {
+            return [[], []];
+        }
+        $statements = $method->stmts ?? [];
+        $first = array_shift($statements);
+        $last = array_pop($statements);
+
+        $listed = $first instanceof Stmt\Expression && $first->expr instanceof Expr\Assign ? $first->expr : null;
+        if ($listed === null || ! self::isVariable($listed->var, 'query') || ! $listed->expr instanceof Expr\Array_) {
+            $this->unreadable('defaultQuery() does not begin by listing its parameters in $query.');
+        }
         $query = [];
+        foreach ($listed->expr->items as $item) {
+            if ($item->unpack || $item->byRef || ! $item->key instanceof Scalar\String_) {
+                $this->unreadable('A query parameter is not a string key with a property.');
+            }
+            if (isset($query[$item->key->value])) {
+                $this->unreadable("The query parameter [{$item->key->value}] is listed twice.");
+            }
+            $query[$item->key->value] = $this->accessor($item->value, "the query parameter [{$item->key->value}]");
+        }
+
         $families = [];
-        foreach ($method->stmts ?? [] as $statement) {
-            if ($statement instanceof Stmt\Expression && $statement->expr instanceof Expr\Assign && $statement->expr->expr instanceof Expr\Array_) {
-                foreach ($statement->expr->expr->items as $item) {
-                    if ($item->unpack || ! $item->key instanceof Scalar\String_) {
-                        $this->unreadable('A query parameter is not a string key with a property.');
-                    }
-                    $query[$item->key->value] = $this->accessor($item->value, "the query parameter [{$item->key->value}]");
-                }
-            } elseif ($statement instanceof Stmt\Foreach_) {
-                $write = $statement->stmts[0] ?? null;
-                $key = $write instanceof Stmt\Expression && $write->expr instanceof Expr\Assign && $write->expr->var instanceof Expr\ArrayDimFetch
-                    ? $write->expr->var->dim
-                    : null;
-                $prefix = $key instanceof Scalar\InterpolatedString && ($key->parts[0] ?? null) instanceof Node\InterpolatedStringPart
-                    ? $key->parts[0]->value
-                    : '';
-                if (count($statement->stmts) !== 1 || ! str_ends_with($prefix, '[')) {
-                    $this->unreadable('A query family is not written as prefix[facet].');
-                }
-                $families[substr($prefix, 0, -1)] = $this->accessor($statement->expr, 'a query family');
-            } elseif (! $statement instanceof Stmt\Return_) {
+        foreach ($statements as $statement) {
+            if (! $statement instanceof Stmt\Foreach_) {
                 $this->unreadable('defaultQuery() holds a statement the generator does not write.');
             }
+            [$prefix, $accessor] = $this->family($statement);
+            if (isset($families[$prefix])) {
+                $this->unreadable("The query family [{$prefix}] is written twice.");
+            }
+            $families[$prefix] = $accessor;
+        }
+
+        if (! $last instanceof Stmt\Return_ || ! self::withoutNulls($last->expr)) {
+            $this->unreadable('defaultQuery() does not return $query without its null values.');
         }
 
         return [$query, $families];
     }
 
     /**
+     * One family: `foreach ($this->accessor as $facet => $value) { $query["prefix[{$facet}]"] = $value; }`.
+     *
+     * @return array{0: string, 1: string} the prefix, and the property looped over
+     */
+    private function family(Stmt\Foreach_ $loop): array
+    {
+        $facet = self::variable($loop->keyVar);
+        $value = self::variable($loop->valueVar);
+        $write = count($loop->stmts) === 1 && $loop->stmts[0] instanceof Stmt\Expression ? $loop->stmts[0]->expr : null;
+        if (! $write instanceof Expr\Assign || ! $write->var instanceof Expr\ArrayDimFetch) {
+            $this->unreadable('A query family is not written as prefix[facet].');
+        }
+        $key = $write->var->dim;
+        $parts = $key instanceof Scalar\InterpolatedString ? $key->parts : [];
+        $prefix = ($parts[0] ?? null) instanceof Node\InterpolatedStringPart ? $parts[0]->value : '';
+        $closing = $parts[2] ?? null;
+        if ($facet === null || count($parts) !== 3 || strlen($prefix) < 2 || ! str_ends_with($prefix, '[') || ! self::isVariable($parts[1] ?? null, $facet)
+            || ! $closing instanceof Node\InterpolatedStringPart || $closing->value !== ']') {
+            $this->unreadable('A query family is not written as prefix[facet].');
+        }
+        if (! self::isVariable($write->var->var, 'query')) {
+            $this->unreadable("The query family [{$prefix}facet]] is not written into \$query.");
+        }
+        if ($value === null || $value === $facet || $loop->byRef || ! self::isVariable($write->expr, $value)) {
+            $this->unreadable("The query family [{$prefix}facet]] does not send the value of each facet as it is.");
+        }
+
+        return [substr($prefix, 0, -1), $this->accessor($loop->expr, 'a query family')];
+    }
+
+    /** `array_filter($query, fn ($value) => $value !== null)`: the query without the parameters left unset. */
+    private static function withoutNulls(?Expr $returned): bool
+    {
+        if (! $returned instanceof Expr\FuncCall || ! $returned->name instanceof Node\Name || $returned->name->toString() !== 'array_filter') {
+            return false;
+        }
+        $arguments = self::positional($returned->args) ?? [];
+        $kept = $arguments[1] ?? null;
+        if (count($arguments) !== 2 || ! self::isVariable($arguments[0], 'query') || ! $kept instanceof Expr\ArrowFunction) {
+            return false;
+        }
+        $value = self::callbackParameter($kept);
+
+        return $value !== null && $kept->expr instanceof Expr\BinaryOp\NotIdentical && self::isVariable($kept->expr->left, $value) && self::isNull($kept->expr->right);
+    }
+
+    /**
      * The sending methods of a resource class. A method that returns `$this->connector->send(new X(…))` is a raw
-     * method; the first other method that calls it is its typed method; a method that calls a typed method is an
-     * alias of it, which is a PHP convenience and is not read.
+     * method: it passes one argument for each parameter of the constructor, by position, and each is a parameter
+     * of its own, a member of the payload array a `body` hint asks for, or a constant. The first other method that
+     * calls a raw method is its typed method, and a method that returns what a typed method returns is an alias of
+     * it, a PHP convenience with no counterpart in a surface. Both forward in one form only: the method's own
+     * parameters, each once and in order ({@see self::forwards()}); an alias is also held to the parameters of the
+     * method it names.
      *
      * @param  array<string, PhpRequest>  $requests
      * @param  array<string, string>  $aliases
@@ -331,6 +449,7 @@ final class PhpClientReader
         $typed = [];
         foreach ($class->getMethods() as $method) {
             $name = $method->name->toString();
+            $params = array_map(fn (Node\Param $param): array => $this->param($param), array_values($method->params));
             $sent = $this->sent($method);
             if ($sent !== null) {
                 if (! $sent->class instanceof Node\Name) {
@@ -343,29 +462,46 @@ final class PhpClientReader
                 }
                 $raw[$name] = count($methods);
                 $methods[] = [
-                    'raw' => $name, 'typed' => null, 'request' => $identity,
-                    'arguments' => array_values(array_map(fn (Node\Arg $argument): array => $this->argument($argument->value), $sent->getArgs())),
+                    'raw' => $name, 'typed' => null, 'request' => $identity, 'params' => $params, 'typedParams' => null,
+                    'arguments' => $this->arguments($name, $sent, $params, count($requests[$identity]['params'])),
                     'returns' => 'none', 'projection' => null, 'refusals' => [],
                 ];
 
                 continue;
             }
 
-            $called = [];
+            $calls = [];
+            $names = [];
             foreach ($this->finder->findInstanceOf($method->stmts ?? [], Expr\MethodCall::class) as $call) {
                 if ($call->var instanceof Expr\Variable && $call->var->name === 'this' && $call->name instanceof Node\Identifier) {
-                    $called[] = $call->name->toString();
+                    $calls[] = $call;
+                    $names[] = $call->name->toString();
                 }
             }
-            $of = array_values(array_filter($called, fn (string $callee): bool => isset($raw[$callee])))[0] ?? null;
-            if ($of !== null && $methods[$raw[$of]]['typed'] === null) {
-                $methods[$raw[$of]] = [...$methods[$raw[$of]], 'typed' => $name, ...$this->typed($method)];
-                $typed[$name] = true;
+            if (array_filter($names, fn (string $callee): bool => isset($raw[$callee]) || isset($typed[$callee])) === []) {
+                $this->unreadable("The method [{$name}] neither sends a request nor calls a method that does.");
+            }
+            if (count($calls) !== 1) {
+                $this->unreadable("The method [{$name}] calls more than one method of the resource.");
+            }
+            $of = $names[0];
+            if (isset($raw[$of]) && $methods[$raw[$of]]['typed'] === null) {
+                $this->forwards($name, $of, $calls[0], $params, $methods[$raw[$of]]['params']);
+                $methods[$raw[$of]] = [...$methods[$raw[$of]], 'typed' => $name, 'typedParams' => $params, ...$this->typed($method)];
+                $typed[$name] = $params;
 
                 continue;
             }
-            if (array_filter($called, fn (string $callee): bool => isset($typed[$callee])) === []) {
-                $this->unreadable("The method [{$name}] neither sends a request nor calls a method that does.");
+            if (! isset($typed[$of])) {
+                $this->unreadable("The method [{$name}] calls [{$of}], which already has its typed method.");
+            }
+            $statement = $method->stmts[0] ?? null;
+            if (count($method->stmts ?? []) !== 1 || ! $statement instanceof Stmt\Return_ || $statement->expr !== $calls[0]) {
+                $this->unreadable("The method [{$name}] does not return what [{$of}] returns and nothing else.");
+            }
+            $this->forwards($name, $of, $calls[0], $params, $typed[$of]);
+            if ($params !== $typed[$of]) {
+                $this->unreadable("The method [{$name}] does not take the parameters of [{$of}], of which it is another name.");
             }
         }
 
@@ -380,31 +516,81 @@ final class PhpClientReader
         }
         $call = $statement->expr;
         if (! $call instanceof Expr\MethodCall || ! $call->name instanceof Node\Identifier || $call->name->toString() !== 'send'
-            || ! $call->var instanceof Expr\PropertyFetch || ! $call->var->name instanceof Node\Identifier || $call->var->name->toString() !== 'connector') {
+            || ! $call->var instanceof Expr\PropertyFetch || ! $call->var->name instanceof Node\Identifier || $call->var->name->toString() !== 'connector'
+            || ! self::isVariable($call->var->var, 'this')) {
             return null;
         }
-        $request = $call->getArgs()[0]->value ?? null;
+        $arguments = self::positional($call->args) ?? [];
 
-        return $request instanceof Expr\New_ ? $request : null;
+        return count($arguments) === 1 && $arguments[0] instanceof Expr\New_ ? $arguments[0] : null;
+    }
+
+    /**
+     * What a raw method passes to the constructor: one argument for each of its parameters, by position. Every
+     * variable is a parameter of the method, and every parameter of the method is passed on.
+     *
+     * @param  list<PhpParam>  $params  the method's own
+     * @return list<PhpArgument>
+     */
+    private function arguments(string $name, Expr\New_ $sent, array $params, int $taken): array
+    {
+        $values = self::positional($sent->args);
+        if ($values === null || count($values) !== $taken) {
+            $this->unreadable("The method [{$name}] does not pass the constructor one argument for each of its {$taken} parameters, by position.");
+        }
+        $arguments = array_map(fn (Expr $value): array => $this->argument($value), $values);
+
+        $own = array_column($params, 'name');
+        $passed = array_filter(array_column($arguments, 'name'), is_string(...));
+        foreach (array_diff($passed, $own) as $variable) {
+            $this->unreadable("The method [{$name}] passes [\${$variable}], which is not a parameter of it.");
+        }
+        foreach (array_diff($own, $passed) as $parameter) {
+            $this->unreadable("The method [{$name}] takes [\${$parameter}] and does not pass it on.");
+        }
+
+        return $arguments;
+    }
+
+    /**
+     * The one form a typed method or an alias forwards in: `$this->callee($a, $b, …)` with its own parameters, each
+     * once and in order, one for each parameter of the method it calls. A constant, a reordering or a parameter
+     * left out is a method that does something else with what its caller gave it.
+     *
+     * @param  list<PhpParam>  $params  the forwarding method's own
+     * @param  list<PhpParam>  $taken  the parameters of the method it calls
+     */
+    private function forwards(string $name, string $callee, Expr\MethodCall $call, array $params, array $taken): void
+    {
+        $values = self::positional($call->args);
+        $passed = $values === null ? null : array_map(fn (Expr $value): ?string => self::variable($value), $values);
+        if ($passed !== array_column($params, 'name')) {
+            $this->unreadable("The method [{$name}] does not pass its own parameters on to [{$callee}], each once and in order.");
+        }
+        if (count($params) !== count($taken)) {
+            $this->unreadable("The method [{$name}] passes [{$callee}] ".count($params).' of its '.count($taken).' parameters.');
+        }
     }
 
     /**
      * What a raw method passes for one constructor parameter: its own parameter, a member of the payload array a
-     * `body` hint asks for, or a constant the method fixes.
+     * `body` hint asks for (`$payload['wire']`, or `$payload['wire'] ?? <constant>` when the member may be left
+     * out), or a constant the method fixes.
      *
      * @return PhpArgument
      */
     private function argument(Expr $value): array
     {
         if ($value instanceof Expr\Variable && is_string($value->name)) {
-            return ['kind' => 'variable', 'name' => $value->name, 'wire' => null, 'value' => null];
+            return ['kind' => 'variable', 'name' => $value->name, 'wire' => null, 'value' => null, 'optional' => false];
         }
-        $member = $value instanceof Expr\BinaryOp\Coalesce ? $value->left : $value;
+        $optional = $value instanceof Expr\BinaryOp\Coalesce;
+        $member = $optional ? $value->left : $value;
         if ($member instanceof Expr\ArrayDimFetch && $member->var instanceof Expr\Variable && is_string($member->var->name) && $member->dim instanceof Scalar\String_) {
-            return ['kind' => 'payload', 'name' => $member->var->name, 'wire' => $member->dim->value, 'value' => null];
+            return ['kind' => 'payload', 'name' => $member->var->name, 'wire' => $member->dim->value, 'value' => $optional ? $this->constant($value->right) : null, 'optional' => $optional];
         }
 
-        return ['kind' => 'constant', 'name' => null, 'wire' => null, 'value' => $this->constant($value)];
+        return ['kind' => 'constant', 'name' => null, 'wire' => null, 'value' => $this->constant($value), 'optional' => false];
     }
 
     /**
@@ -509,6 +695,52 @@ final class PhpClientReader
         } catch (ConstExprEvaluationException $exception) {
             $this->unreadable('A default or a fixed argument is not a constant: '.$exception->getMessage());
         }
+    }
+
+    /** The name of a plain variable. */
+    private static function variable(?Node $node): ?string
+    {
+        return $node instanceof Expr\Variable && is_string($node->name) ? $node->name : null;
+    }
+
+    private static function isVariable(?Node $node, string $name): bool
+    {
+        return self::variable($node) === $name;
+    }
+
+    private static function isNull(?Node $node): bool
+    {
+        return $node instanceof Expr\ConstFetch && $node->name->toLowerString() === 'null';
+    }
+
+    /**
+     * The arguments of a call that passes every one plainly, by position: none named, none spread.
+     *
+     * @param  array<Node>  $arguments
+     * @return ?list<Expr>
+     */
+    private static function positional(array $arguments): ?array
+    {
+        $values = [];
+        foreach ($arguments as $argument) {
+            if (! $argument instanceof Node\Arg || $argument->name !== null || $argument->unpack || $argument->byRef) {
+                return null;
+            }
+            $values[] = $argument->value;
+        }
+
+        return $values;
+    }
+
+    /** The one parameter of `fn ($value) => …`: untyped, by value, with no default. */
+    private static function callbackParameter(Expr\ArrowFunction $function): ?string
+    {
+        $param = $function->params[0] ?? null;
+        if (count($function->params) !== 1 || $function->byRef || $param === null || $param->byRef || $param->variadic || $param->default !== null || $param->type !== null) {
+            return null;
+        }
+
+        return self::variable($param->var);
     }
 
     /** `Vendor\Client\Requests\Domain\Class` as `Domain/Class`. */

@@ -8,6 +8,8 @@ use Rushing\Codegen\Model\Type;
 use Splicewire\Beam\Codegen\Polyglot\Parity\PhpClientReader;
 use Splicewire\Beam\Codegen\Polyglot\Parity\SurfaceParity;
 use Splicewire\Beam\Codegen\Polyglot\SurfaceResolver;
+use Splicewire\Beam\Codegen\Polyglot\UncoveredReason;
+use Splicewire\Beam\Codegen\Polyglot\UncoveredShape;
 use Splicewire\Beam\Tests\Codegen\Polyglot\PolyglotModel as M;
 
 /**
@@ -277,6 +279,88 @@ class SurfaceResolverBehaviourTest extends TestCase
         $this->assertNotSame([], $unexplained, 'and names every override it was not told about');
     }
 
+    public function test_a_method_made_raw_reaches_no_type_through_its_response(): void
+    {
+        [$model, $options] = self::made();
+        $names = fn (array $surface): array => [array_column($surface['types'], 'name'), array_column($surface['enums'], 'name'), $surface['refusals']];
+
+        $this->assertSame(
+            [['Thing', 'Part', 'ThingError', 'Filter'], ['Colour', 'Mode'], ['ThingError']],
+            $names(SurfaceResolver::resolve($model, $options)->toArray()),
+            'a method that returns the record reaches it and what its fields name',
+        );
+
+        $options['methods'] = ['POST /things/{id}' => ['returns' => 'raw']];
+        $surface = SurfaceResolver::resolve($model, $options)->toArray();
+        $method = $surface['services'][0]['methods'][0];
+
+        $this->assertSame(['kind' => 'raw'], $method['returns']);
+        $this->assertSame(
+            [['ThingError', 'Filter'], ['Mode'], ['ThingError']],
+            $names($surface),
+            'made raw, it reaches the types of its arguments and its refusal, and nothing its response alone names',
+        );
+        $this->assertSame([['status' => '404', 'type' => 'ThingError', 'required' => ['code']]], $method['refusals']);
+        $this->assertSame(
+            ['kind' => 'record', 'name' => 'Filter'],
+            self::request($surface, 'POST /things/{id}')['body']['args'][0]['type'],
+        );
+        $this->assertSame([], self::differences($model, $options));
+    }
+
+    public function test_a_method_made_raw_keeps_a_response_type_that_something_else_reaches(): void
+    {
+        [$model, $options] = self::made();
+        $options['domains']['Things'][] = 'PUT /things/{id}/swap';
+        $options['methods'] = ['POST /things/{id}' => ['returns' => 'raw'], 'PUT /things/{id}/swap' => ['returns' => 'raw']];
+        $surface = SurfaceResolver::resolve($model, $options)->toArray();
+
+        $this->assertSame([['kind' => 'raw'], ['kind' => 'raw']], array_column($surface['services'][0]['methods'], 'returns'));
+        $this->assertSame(
+            ['Thing', 'Part', 'ThingError', 'Filter'],
+            array_column($surface['types'], 'name'),
+            'the record is an argument of the second operation, which reaches it whatever either returns',
+        );
+        $this->assertSame(['Colour', 'Mode'], array_column($surface['enums'], 'name'));
+        $this->assertSame([], self::differences($model, $options));
+    }
+
+    public function test_a_response_go_and_rust_could_not_hold_does_not_stop_a_method_made_raw(): void
+    {
+        $model = M::make()
+            ->record('Stamp', ['created_at' => M::string(), 'createdAt' => M::string()])
+            ->operation('GET /stamps/{id}', [M::path('id')], returns: M::ref('Stamp'))
+            ->toArray();
+        $options = ['domains' => ['Stamps' => ['GET /stamps/{id}']], 'data' => ['Stamp' => 'Acme\\Stamp']];
+
+        try {
+            SurfaceResolver::resolve($model, $options);
+            $this->fail('A method that returns the record reaches its fields, two of which are one name.');
+        } catch (UncoveredShape $refused) {
+            $this->assertSame(UncoveredReason::FieldNameTwice, $refused->reason, $refused->getMessage());
+        }
+
+        $options['methods'] = ['GET /stamps/{id}' => ['returns' => 'raw']];
+        $surface = SurfaceResolver::resolve($model, $options)->toArray();
+
+        $this->assertSame(['kind' => 'raw'], $surface['services'][0]['methods'][0]['returns']);
+        $this->assertSame([], $surface['types'], 'no field of the record is read, so none of them collides');
+        $this->assertSame([], self::differences($model, $options));
+    }
+
+    public function test_a_method_made_raw_must_still_return_something_the_model_has(): void
+    {
+        $model = M::make()->operation('GET /stamps/{id}', [M::path('id')], returns: M::ref('Missing'))->toArray();
+        $options = ['domains' => ['Stamps' => ['GET /stamps/{id}']], 'methods' => ['GET /stamps/{id}' => ['returns' => 'raw']]];
+
+        try {
+            SurfaceResolver::resolve($model, $options);
+            $this->fail('The response names a component the model does not have.');
+        } catch (UncoveredShape $refused) {
+            $this->assertSame(UncoveredReason::DanglingReference, $refused->reason, $refused->getMessage());
+        }
+    }
+
     public function test_collapse_body_on_an_operation_with_no_body_is_ignored_as_php_ignores_it(): void
     {
         [$model, $options] = self::returns();
@@ -432,6 +516,32 @@ class SurfaceResolverBehaviourTest extends TestCase
 
         return [$model, [
             'domains' => ['Things' => ['GET /things/{id}', 'GET /things/{id}/colour', 'GET /things/{id}/all', 'GET /things/{id}/alias', 'DELETE /things/{id}']],
+            'data' => ['Thing' => 'Acme\\Thing', 'ThingError' => 'Acme\\ThingError'],
+        ]];
+    }
+
+    /**
+     * One operation whose response, argument and refusal each reach types of their own, and a second (not registered
+     * until a test adds it) that takes the first one's response record as an argument.
+     *
+     * @return array{array<string, mixed>, array<string, mixed>}
+     */
+    private static function made(): array
+    {
+        $refusal = ['errors' => ['404' => ['ref' => 'ThingError', 'required' => ['code']]]];
+        $model = M::make()
+            ->record('Thing', ['id' => M::string(), 'colour' => M::ref('Colour'), 'part' => M::ref('Part')])
+            ->record('Part', ['id' => M::string()])
+            ->record('ThingError', ['code' => M::string()])
+            ->record('Filter', ['mode' => M::ref('Mode')])
+            ->enum('Colour', ['red'])
+            ->enum('Mode', ['all'])
+            ->operation('POST /things/{id}', [M::path('id')], body: ['filter' => M::ref('Filter')], returns: M::ref('Thing'), meta: $refusal)
+            ->operation('PUT /things/{id}/swap', [M::path('id')], body: ['thing' => M::ref('Thing')], returns: M::ref('Thing'))
+            ->toArray();
+
+        return [$model, [
+            'domains' => ['Things' => ['POST /things/{id}']],
             'data' => ['Thing' => 'Acme\\Thing', 'ThingError' => 'Acme\\ThingError'],
         ]];
     }

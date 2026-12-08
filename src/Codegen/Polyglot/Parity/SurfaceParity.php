@@ -22,7 +22,9 @@ use Splicewire\Beam\Codegen\Polyglot\Surface\TypeKind;
  * the services and their request classes, both ways; for a request its verb, its path and which argument fills
  * each placeholder, every argument by position (name, required, value when unset, type), its body kind and members
  * in order, and its query parameters and families; for a request its methods in order (name, fixed arguments, how
- * the result is read, and the refusals PHP dispatches).
+ * the result is read, and the refusals PHP dispatches), and every argument a method takes and passes on: the raw
+ * method's own parameter and the typed method's in the same position (name, required, value when unset, type), and
+ * for a member of a payload array whether it may be left out and what is sent when it is.
  *
  * Not compared, because PHP has no counterpart: the record and enum types (PHP reads responses through adapters);
  * what a method returns when PHP has no typed method for it; and the refusals of a method PHP gives no dispatch.
@@ -253,7 +255,8 @@ final class SurfaceParity
         }
 
         $class = $this->php->requests[$sends['request']];
-        $passed = self::without($sends['arguments'], self::withoutFileName($class['params'])[1]);
+        [$params, $fileNameAt] = self::withoutFileName($class['params']);
+        $passed = self::without($sends['arguments'], $fileNameAt);
         $args = $request->args();
         if (count($passed) !== count($args)) {
             // The request comparison has already reported the arguments.
@@ -262,12 +265,30 @@ final class SurfaceParity
         $binds = [];
         foreach ($args as $at => $arg) {
             $given = $passed[$at];
+            // An argument the surface fixes and PHP takes is reported once, below, as what the method fixes.
+            $bound = array_key_exists($arg->name, $method->binds);
             if ($given['kind'] === 'constant') {
                 $binds[$arg->name] = $given['value'];
-            } elseif ($given['kind'] === 'variable' && $given['name'] !== $arg->name && ! array_key_exists($arg->name, $method->binds)) {
-                $this->differ($where, "The surface names the argument [{$arg->name}] and this PHP method takes it as [{$given['name']}].");
-            } elseif ($given['kind'] === 'payload' && $given['wire'] !== $arg->wire) {
-                $this->differ($where, "The argument [{$arg->name}] is sent as [{$arg->wire}] in the surface and read from the payload member [{$given['wire']}] in PHP.");
+            } elseif ($given['kind'] === 'variable' && ! $bound) {
+                if ($given['name'] !== $arg->name) {
+                    $this->differ($where, "The surface names the argument [{$arg->name}] and this PHP method takes it as [{$given['name']}].");
+                }
+                $this->taken($where, $arg, $sends, (string) $given['name'], $params[$at] ?? null);
+            } elseif ($given['kind'] === 'payload') {
+                if ($given['wire'] !== $arg->wire) {
+                    $this->differ($where, "The argument [{$arg->name}] is sent as [{$arg->wire}] in the surface and read from the payload member [{$given['wire']}] in PHP.");
+                }
+                // Whether the member may be left out, and what is sent when it is, as the constructor's parameter
+                // is held to the surface: one that says what the constructor says has been compared there.
+                $ctor = $params[$at] ?? null;
+                if ($bound || ($ctor !== null && $ctor['hasDefault'] === $given['optional'] && $ctor['default'] === $given['value'])) {
+                    continue;
+                }
+                if ($arg->required === $given['optional']) {
+                    $this->differ($where, "The argument [{$arg->name}] is ".($arg->required ? 'required' : 'optional')." in the surface and the payload member [{$given['wire']}] ".($given['optional'] ? 'may' : 'may not').' be left out in PHP.');
+                } elseif ($given['optional'] && $arg->unset !== $given['value']) {
+                    $this->differ($where, "The argument [{$arg->name}] is ".json_encode($arg->unset).' when unset in the surface and PHP sends '.json_encode($given['value'])." when the payload member [{$given['wire']}] is left out.");
+                }
             }
         }
         ksort($binds);
@@ -278,6 +299,48 @@ final class SurfaceParity
         }
 
         $this->returns($where, $method, $sends);
+    }
+
+    /**
+     * An argument a PHP method takes and passes on. The raw method's own parameter, and the typed method's in the
+     * same position, are each held to the surface's argument as the constructor's is in {@see self::request()}: the
+     * typed method is the one a caller has, and a default of its own is the value the request is sent with.
+     *
+     * A parameter that says what the constructor's says has been compared there, so one change to the model is still
+     * one difference; what is listed here is a method that differs from the surface on its own.
+     *
+     * @param  PhpMethod  $sends
+     * @param  string  $passed  the name the raw method takes the argument by
+     * @param  ?PhpParam  $ctor  the constructor parameter the argument fills
+     */
+    private function taken(string $where, Arg $arg, array $sends, string $passed, ?array $ctor): void
+    {
+        $at = array_search($passed, array_column($sends['params'], 'name'), true);
+        if (! is_int($at)) {
+            return;
+        }
+        $own = [[$sends['raw'], $sends['params'][$at]]];
+        if ($sends['typed'] !== null && isset($sends['typedParams'][$at])) {
+            $own[] = [$sends['typed'], $sends['typedParams'][$at]];
+        }
+        $what = "The argument [{$arg->name}]";
+        $type = $this->phpType($arg->type);
+        foreach ($own as [$name, $param]) {
+            if ($param['name'] !== $arg->name && $param['name'] !== $passed) {
+                $this->differ($where, "The surface names the argument [{$arg->name}] and the PHP method [{$name}] takes it as [{$param['name']}].");
+            }
+            $optional = $ctor !== null && $ctor['hasDefault'] === $param['hasDefault'];
+            if ($arg->required !== ! $param['hasDefault']) {
+                if (! $optional) {
+                    $this->differ($where, "{$what} is ".($arg->required ? 'required' : 'optional').' in the surface and '.($param['hasDefault'] ? 'optional' : 'required')." in the PHP method [{$name}].");
+                }
+            } elseif ($param['hasDefault'] && $arg->unset !== $param['default'] && ! ($optional && $ctor['default'] === $param['default'])) {
+                $this->differ($where, "{$what} is ".json_encode($arg->unset).' when unset in the surface and '.json_encode($param['default'])." in the PHP method [{$name}].");
+            }
+            if ($type !== ltrim($param['type'], '?') && ($ctor === null || ltrim($ctor['type'], '?') !== ltrim($param['type'], '?'))) {
+                $this->differ($where, "{$what} is {$arg->type->describe()} in the surface, which PHP would type as {$type}; the PHP method [{$name}] types it as {$param['type']}.");
+            }
+        }
     }
 
     /**
