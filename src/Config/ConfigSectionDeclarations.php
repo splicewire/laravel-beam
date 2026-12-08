@@ -40,17 +40,43 @@ final class ConfigSectionDeclarations
 
     public const KIND_SECRET_UNREACHED = 'secret-unreached';
 
+    public const KIND_NESTED_PARENT_OPEN = 'nested-parent-open';
+
+    public const KIND_NESTED_PARENT_MAP = 'nested-parent-map';
+
     /**
+     * With `$rootsBelow` (the roots registered below this section's, {@see ConfigSectionRegistry::rootsBelow()}), the
+     * nested-root declaration check too (config-sections 13): until a parent's overlay capture and restore know its
+     * children, a parent root with a child root registered below it may open no key above host
+     * ({@see KIND_NESTED_PARENT_OPEN}) and may not be map-shaped ({@see KIND_NESTED_PARENT_MAP}), so no runtime write to
+     * the parent can carry or clear a child's subtree.
+     *
      * @param  class-string<ConfigSection>  $section
+     * @param  list<string>  $rootsBelow
      * @return list<array{kind: string, pointer: string, message: string}>
      */
-    public static function findings(string $section): array
+    public static function findings(string $section, array $rootsBelow = []): array
     {
         $findings = [];
+        $opened = [];
         $entries = $section::declaration()->entries;
         $start = $entries !== null ? ['*'] : [];
 
-        self::walk($section, $section::keyClass(), $start, $start, [], $findings);
+        self::walk($section, $section::keyClass(), $start, $start, [], $findings, $opened);
+
+        if ($rootsBelow === []) {
+            return $findings;
+        }
+
+        $children = implode(', ', $rootsBelow);
+
+        if ($entries !== null) {
+            $findings[] = ['kind' => self::KIND_NESTED_PARENT_MAP, 'pointer' => '/', 'message' => "the section is map-shaped (entries:), but {$children} is registered below it; a map's entry names are a host's to choose, so a child root cannot own one of them. Make the parent a record, or register the child elsewhere."];
+        }
+
+        foreach (array_keys($opened) as $pointer) {
+            $findings[] = ['kind' => self::KIND_NESTED_PARENT_OPEN, 'pointer' => $pointer, 'message' => "{$pointer} opens above host ({$opened[$pointer]}), but {$children} is registered below this section; a parent with a child root opens no key above host until its overlay carries the child's subtree (config-sections 13). Lower the ceiling to host."];
+        }
 
         return $findings;
     }
@@ -63,8 +89,9 @@ final class ConfigSectionDeclarations
      * @param  array<string, true>  $path  classes on the current path, each with the context it was entered in (a
      *                                       self-referential type ends there)
      * @param  list<array{kind: string, pointer: string, message: string}>  $findings
+     * @param  array<string, string>  $opened  each pointer whose ceiling is above host, with that ceiling
      */
-    private static function walk(string $section, string $class, array $segments, array $shown, array $path, array &$findings): void
+    private static function walk(string $section, string $class, array $segments, array $shown, array $path, array &$findings, array &$opened): void
     {
         if (! class_exists($class)) {
             return;
@@ -99,6 +126,10 @@ final class ConfigSectionDeclarations
                 $findings[] = ['kind' => self::KIND_SECRET_FALSE, 'pointer' => $pointer, 'message' => "{$pointer} declares secret: false below a secret ancestor; secrecy is sticky, so it stays secret. Drop the argument."];
             }
 
+            if ($declared->ceiling->rank() > ConfigTier::Host->rank()) {
+                $opened[$pointer] ??= $declared->ceiling->value;
+            }
+
             $own = $attribute?->newInstance();
 
             // Reported where the secret is declared, once (not again at every key below it).
@@ -113,7 +144,7 @@ final class ConfigSectionDeclarations
             $nested = ConfigDataTypes::nested($property);
 
             foreach ($nested as $data) {
-                self::walk($section, $data, $here, $shownHere, $path, $findings);
+                self::walk($section, $data, $here, $shownHere, $path, $findings, $opened);
             }
 
             if ($nested !== []) {
@@ -127,13 +158,13 @@ final class ConfigSectionDeclarations
             }
 
             if (($entry = ConfigDataTypes::mapEntry($property)) !== null) {
-                self::walk($section, $entry, [...$here, 'entry'], [...$shownHere, '*'], $path, $findings);
+                self::walk($section, $entry, [...$here, 'entry'], [...$shownHere, '*'], $path, $findings, $opened);
 
                 continue;
             }
 
             if (($entry = ConfigDataTypes::listEntry($property)) !== null) {
-                self::walk($section, $entry, [...$here, '0'], [...$shownHere, '#'], $path, $findings);
+                self::walk($section, $entry, [...$here, '0'], [...$shownHere, '#'], $path, $findings, $opened);
 
                 continue;
             }

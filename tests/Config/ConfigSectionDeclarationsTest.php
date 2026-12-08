@@ -13,7 +13,10 @@ use Splicewire\Beam\Tests\Fixtures\Config\DeclInheritedSecretSection;
 use Splicewire\Beam\Tests\Fixtures\Config\DeclRecursiveSection;
 use Splicewire\Beam\Tests\Fixtures\Config\DeclSmtpTransport;
 use Splicewire\Beam\Tests\Fixtures\Config\DeclUnreachedSection;
+use Splicewire\Beam\Tests\Fixtures\Config\GaugesSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestParentSection;
 use Splicewire\Beam\Tests\Fixtures\Config\StickySecretSection;
+use Splicewire\Beam\Tests\Fixtures\Config\WidgetsSection;
 use Splicewire\Beam\Tests\TestCase;
 
 /**
@@ -139,5 +142,27 @@ class ConfigSectionDeclarationsTest extends TestCase
             $this->assertSame(DoctorStatus::Pass, $finding->status, $finding->detail);
             $this->assertStringStartsWith('info, exempt from the gate (third-party root): qa.decl: /', $finding->detail);
         }
+    }
+
+    public function test_a_root_with_a_child_root_opens_no_key_above_host(): void
+    {
+        $nested = static fn (string $section, array $below): array => array_values(array_filter(
+            ConfigSectionDeclarations::findings($section, $below),
+            static fn (array $finding): bool => in_array($finding['kind'], [ConfigSectionDeclarations::KIND_NESTED_PARENT_OPEN, ConfigSectionDeclarations::KIND_NESTED_PARENT_MAP], true),
+        ));
+
+        // An all-host record parent passes; with no root below it, an open or map-shaped section is not checked.
+        $this->assertSame([], $nested(NestParentSection::class, ['nest.inner']));
+        $this->assertSame([], $nested(WidgetsSection::class, []));
+        $this->assertSame([], $nested(GaugesSection::class, []));
+
+        // A record parent that opens a key above host is reported at that key, naming the child.
+        $open = $nested(WidgetsSection::class, ['widgets.inner']);
+        $this->assertContains('/enabled', array_column($open, 'pointer'));
+        $this->assertSame([ConfigSectionDeclarations::KIND_NESTED_PARENT_OPEN], array_values(array_unique(array_column($open, 'kind'))));
+        $this->assertStringContainsString('widgets.inner is registered below this section', $open[0]['message']);
+
+        // A map-shaped parent is reported whatever its ceilings.
+        $this->assertContains(ConfigSectionDeclarations::KIND_NESTED_PARENT_MAP, array_column($nested(GaugesSection::class, ['fleet.gauges.inner']), 'kind'));
     }
 }

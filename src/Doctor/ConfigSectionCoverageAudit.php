@@ -192,7 +192,8 @@ class ConfigSectionCoverageAudit implements DoctorAudit
             }
 
             // config-sections 22, 21, 17: what the section DECLARES that the ladder cannot honour, or honours silently.
-            foreach (ConfigSectionDeclarations::findings($registered->section) as $finding) {
+            // config-sections 13: with the roots registered below this one, the nested-root declaration check too.
+            foreach (ConfigSectionDeclarations::findings($registered->section, $this->sections->rootsBelow($root)) as $finding) {
                 $findings[] = $this->defect($exemptAs, "{$root}: {$finding['message']}");
             }
         } catch (Throwable $e) {
