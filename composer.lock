@@ -4688,7 +4688,7 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/schemastud/laravel-frame.git",
-                "reference": "3b31bc21acbea821b2869b50b0db582c31a5a77e"
+                "reference": "1d88b857beb629445b7effb7a27bae2cc6d67a38"
             },
             "require": {
                 "illuminate/contracts": "^11.0|^12.0|^13.0",
@@ -4749,7 +4749,7 @@
                 "MIT"
             ],
             "description": "The batteries-UX backend rung for schema-driven admin editors: the resource-definition registry (ResourceDefinition), the #[Widget] -> x-widget projector, #[ReadOnlyField], and a served GET /frame/manifest. Sits one level above a filter-schema controller; resolves a resource key to its whole editor wiring. Pairs with @schemastud/frame on the JS side.",
-            "time": "2026-11-24T11:14:00+00:00"
+            "time": "2026-12-07T20:36:43+00:00"
         },
         {
             "name": "schemastud/laravel-json-ns",
