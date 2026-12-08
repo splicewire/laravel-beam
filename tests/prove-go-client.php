@@ -53,6 +53,10 @@
  * what it compiles is kept in Go's own build cache. Every command runs with the module proxy off: the module depends
  * on nothing but the standard library, and a build that reached for anything else would fail here. `--model=<name>`
  * keeps one model and can be given more than once; `--keep` leaves the temporary modules in place and prints where.
+ *
+ * Each run copies the module into a directory of its own, named with twelve random characters, and removes that
+ * directory and nothing else when it ends. Two runs at once, from this checkout or another, share no file, and a
+ * later run leaves what `--keep` left.
  */
 
 use Splicewire\Beam\Codegen\Polyglot\Go\TableWriter;
@@ -241,13 +245,22 @@ fwrite(STDOUT, sprintf("\n%s/cases of the checkout: %s\n", $conformance, $strays
 
 $failed = $strays !== [];
 
+// This run's own directory: `mkdir` fails on a path that exists, so no run is given another's.
+$root = sys_get_temp_dir().'/splicewire-go-proof-'.bin2hex(random_bytes(6));
+
+if (! mkdir($root, 0700)) {
+    fwrite(STDERR, "go client: the directory {$root} could not be made.\n");
+    exit(2);
+}
+
+$root = (string) realpath($root);
+
 foreach ($models as $model) {
     $behaves = $model === 'stress';
     $recorded = in_array($model, WireCorpusModels::NAMES, true);
     $files = GoClientModels::files($model);
-    $work = sys_get_temp_dir().'/splicewire-go-proof-'.$model;
+    $work = $root.'/'.$model;
 
-    $remove($work);
     $copy($module, $work);
     $work = (string) realpath($work);
     $remove($work.'/api');
@@ -277,6 +290,7 @@ foreach ($models as $model) {
 
     if ($recorded && $cases === 0) {
         fwrite(STDERR, "go client: the model [{$model}] has no case in ".WireCorpusModels::dir($model).". Record it with `composer polyglot:wire-corpus`.\n");
+        $remove($root);
         exit(2);
     }
 
@@ -461,9 +475,11 @@ foreach ($models as $model) {
 
     if ($keep) {
         fwrite(STDOUT, "  kept    {$work}\n");
-    } else {
-        $remove($work);
     }
+}
+
+if (! $keep) {
+    $remove($root);
 }
 
 fwrite(STDOUT, "\ngo client: ".($failed ? 'FAILED' : 'every model formats, builds, vets and tests on '.implode(' and ', array_keys($toolchains)).', every model with a corpus replays it'.(in_array('stress', $models, true) ? ', the stress client behaves as its tests say' : '').', and every control fails as it should')."\n");
