@@ -83,16 +83,22 @@ class ConfigSectionReader
             [$tenant, $overrides, $pins] = $this->tierRows(ConfigTier::Tenant, $section, $root, is_array($central) ? $central : []);
         }
 
+        // Every source below is read WITHOUT the subtrees of roots registered below this one (config-sections 13): a
+        // child root's keys, values, env bindings and host keys are the child section's row, never the parent's. The
+        // overlay base and central values above are already stripped.
+        $registry = app(ConfigSectionRegistry::class);
+        $childPointers = $registry->pointersBelow($root);
+
         $locks = $this->locks($root);
-        $effective = app('config')->get($root);
+        $effective = $registry->withoutRootsBelow($root, app('config')->get($root));
         $effective = is_array($effective) ? $effective : $observed;
 
         $packageFile = $registered->packageFile !== null && is_file($registered->packageFile) ? $registered->packageFile : null;
-        $package = $packageFile === null ? null : $this->requireIsolated($packageFile);
-        $packageScan = $packageFile === null ? null : $this->scanner->scan($packageFile);
+        $package = $packageFile === null ? null : $registry->withoutRootsBelow($root, $this->requireIsolated($packageFile));
+        $packageScan = $packageFile === null ? null : $this->withoutPointers($this->scanner->scan($packageFile), $childPointers);
 
         [$hostFile, $within] = $this->hostFile($root);
-        $hostScan = $hostFile === null ? null : $this->scanner->scan($hostFile, $within);
+        $hostScan = $hostFile === null ? null : $this->withoutPointers($this->scanner->scan($hostFile, $within), $childPointers);
 
         $resolution = ConfigLadder::fold(
             package: $package,
@@ -362,6 +368,35 @@ class ConfigSectionReader
         }
 
         return [null, []];
+    }
+
+    /**
+     * A file scan without what lies at or inside `$pointers` (the subtrees of roots registered below the one read):
+     * their env bindings, and a top-level key that IS one of them.
+     *
+     * @param  list<string>  $pointers
+     */
+    protected function withoutPointers(ConfigFileScan $scan, array $pointers): ConfigFileScan
+    {
+        if ($pointers === []) {
+            return $scan;
+        }
+
+        $inside = static function (string $pointer) use ($pointers): bool {
+            foreach ($pointers as $child) {
+                if ($pointer === $child || str_starts_with($pointer, $child.'/')) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        return new ConfigFileScan(
+            file: $scan->file,
+            keys: $scan->keys === null ? null : array_values(array_filter($scan->keys, fn (string $key): bool => ! $inside(JsonPointer::from([$key])))),
+            bindings: array_filter($scan->bindings, fn (string $pointer): bool => ! $inside($pointer), ARRAY_FILTER_USE_KEY),
+        );
     }
 
     /** @return array<array-key, mixed>|null */

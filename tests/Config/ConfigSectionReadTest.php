@@ -13,6 +13,9 @@ use Splicewire\Beam\Data\Config\ConfigSectionData;
 use Splicewire\Beam\Enums\ConfigEffect;
 use Splicewire\Beam\Enums\ConfigTier;
 use Splicewire\Beam\Tests\Fixtures\Config\GaugesSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestChildSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestNeighbourSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestParentSection;
 use Splicewire\Beam\Tests\Fixtures\Config\WidgetsSection;
 use Splicewire\Beam\Tests\TestCase;
 
@@ -234,5 +237,64 @@ class ConfigSectionReadTest extends TestCase
 
         // …and the check can fail: a default of the wrong type is refused.
         $this->assertFalse($gate->accepts(['openai.tokens' => ['label' => 3, 'unit' => 'token']], $schemas->for(GaugesSection::class)));
+    }
+
+    /* ---- The nested-root rule (config-sections 13): a root registered below another owns its subtree ---- */
+
+    /** Register the `nest` pair (child FIRST when `$childFirst`) and `nest_packages`, with `config()` as the host merges it. */
+    private function nest(bool $childFirst = false): ConfigSectionRegistry
+    {
+        config()->set('nest', array_merge(require self::FIXTURES.'/package/nest.php', require self::FIXTURES.'/host/nest.php'));
+        config()->set('nest_packages', ['count' => 2]);
+
+        $registry = new ConfigSectionRegistry;
+        $this->app->instance(ConfigSectionRegistry::class, $registry);
+        $parent = fn () => $registry->section(NestParentSection::class, owner: 'acme/nest', packageFile: realpath(self::FIXTURES.'/package/nest.php'));
+        $child = fn () => $registry->section(NestChildSection::class, owner: 'acme/nest');
+
+        $childFirst ? [$child(), $parent()] : [$parent(), $child()];
+        $registry->section(NestNeighbourSection::class, owner: 'acme/nest');
+
+        return $registry;
+    }
+
+    public function test_the_registry_names_the_roots_below_a_root(): void
+    {
+        foreach ([false, true] as $childFirst) {
+            $registry = $this->nest($childFirst);
+            $order = $childFirst ? 'child registered first' : 'parent registered first';
+
+            $this->assertSame(['nest.inner'], $registry->rootsBelow('nest'), $order);
+            $this->assertSame(['/inner'], $registry->pointersBelow('nest'), $order);
+            $this->assertSame([], $registry->rootsBelow('nest.inner'), $order);
+            $this->assertSame([], $registry->rootsBelow('nest_packages'), "{$order}: a shared string prefix is not a segment");
+            $this->assertSame([], $registry->rootsBelow('nes'), "{$order}: a partial segment is not a parent");
+        }
+
+        $registry = $this->nest();
+        $value = ['label' => 'x', 'inner' => ['flag' => true]];
+
+        $this->assertSame(['label' => 'x'], $registry->withoutRootsBelow('nest', $value));
+        $this->assertSame($value, $registry->withoutRootsBelow('nest_packages', $value), 'a neighbour root strips nothing');
+        $this->assertSame(['flag' => true], $registry->withoutRootsBelow('nest.inner', ['flag' => true]), 'a child keeps its whole subtree');
+        $this->assertSame('scalar', $registry->withoutRootsBelow('nest', 'scalar'));
+    }
+
+    public function test_a_parent_row_omits_keys_and_values_a_child_root_owns(): void
+    {
+        $this->nest();
+        $parent = $this->read('nest');
+        $pointers = array_keys($this->keys($parent));
+
+        $this->assertSame(['/label'], $pointers, 'the parent presents only what it declares');
+        $this->assertArrayNotHasKey('inner', $parent->values);
+        $this->assertSame([], $parent->shadowedPackageKeys);
+        $this->assertSame(ConfigTier::Host, $this->keys($parent)['/label']->tier);
+
+        $child = $this->read('nest.inner');
+        $keys = $this->keys($child);
+
+        $this->assertSame(['/flag', '/token'], array_keys($keys), 'the child still reads its whole subtree');
+        $this->assertTrue($child->values['flag']);
     }
 }

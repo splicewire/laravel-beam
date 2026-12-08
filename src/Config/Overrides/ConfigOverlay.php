@@ -6,6 +6,7 @@ use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\Facades\Log;
 use Schemastud\DataSchemas\Overlay\JsonPathMutator;
+use Splicewire\Beam\Config\ConfigSectionRegistry;
 use Splicewire\Beam\Config\JsonPointer;
 use Splicewire\Beam\Enums\ConfigTier;
 use Throwable;
@@ -131,10 +132,18 @@ class ConfigOverlay
         $this->checkedAt = null;
     }
 
-    /** A root's value without this overlay: the package and host tiers (and any provider write) only. */
+    /**
+     * A root's value without this overlay: the package and host tiers (and any provider write) only.
+     *
+     * Without the subtrees a root registered BELOW it owns (config-sections 13): those keys are the child section's,
+     * with the child's own override tiers, so a parent read never presents them, or a child override already applied
+     * to config, as the parent's. Asking for the child root itself keeps its whole subtree.
+     */
     public function base(string $root): mixed
     {
-        return array_key_exists($root, $this->base) ? $this->base[$root] : $this->tenant()->central($root);
+        $base = array_key_exists($root, $this->base) ? $this->base[$root] : $this->tenant()->central($root);
+
+        return app(ConfigSectionRegistry::class)->withoutRootsBelow($root, $base);
     }
 
     /**

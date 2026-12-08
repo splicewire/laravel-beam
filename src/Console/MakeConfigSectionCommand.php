@@ -10,6 +10,7 @@ use Rushing\Popcorn\Registries\RegistryIndex;
 use Schemastud\DataSchemas\Migration\AcceptanceGate;
 use Splicewire\Beam\Config\ConfigSection;
 use Splicewire\Beam\Config\ConfigSectionCoverage;
+use Splicewire\Beam\Config\ConfigSectionRegistry;
 use Splicewire\Beam\Config\ConfigSectionSchema;
 use Splicewire\Beam\Config\Generator\ConfigFileOutline;
 use Splicewire\Beam\Config\Generator\ConfigLiteralComparisons;
@@ -60,6 +61,10 @@ class MakeConfigSectionCommand extends Command
 
             return self::FAILURE;
         }
+
+        // A root registered below this one owns its subtree (config-sections 13): it is never inferred into this
+        // section, and the check below never asks this section to cover it.
+        $merged = app(ConfigSectionRegistry::class)->withoutRootsBelow($root, $merged);
 
         $owner = $this->owner($package);
 
@@ -148,7 +153,7 @@ class MakeConfigSectionCommand extends Command
 
                 /** @var class-string<ConfigSection> $section */
                 $schema = app(ConfigSectionSchema::class)->for($section);
-                $defaults = $this->defaults($file, $within);
+                $defaults = app(ConfigSectionRegistry::class)->withoutRootsBelow($section::root(), $this->defaults($file, $within));
 
                 if ($defaults !== null && ! app(AcceptanceGate::class)->accepts($defaults, $schema)) {
                     $findings[] = sprintf('the defaults in %s do not validate against the emitted section', $this->display($file));

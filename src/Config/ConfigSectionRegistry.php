@@ -99,6 +99,105 @@ class ConfigSectionRegistry implements RecordsRegistrants, Registry
     }
 
     /**
+     * The roots registered strictly BELOW `$root`, ordered by root (config-sections 13, the nested-root rule).
+     *
+     * A root below another owns its subtree of the parent's config array: `beam.tenancy.synthetic` owns
+     * `beam.tenancy`'s `synthetic` key. The match is by registry key segment, so it holds on the dot boundary:
+     * `beam.market_packages` is not below `beam.market`. It is asked at read time, never cached, so the order in
+     * which a parent and its child register does not matter.
+     *
+     * @return list<string>
+     */
+    public function rootsBelow(string $root): array
+    {
+        if (Key::tryParse($root) === null) {
+            return [];
+        }
+
+        $below = [];
+
+        foreach ($this->store->matches($root) as $section) {
+            $child = $section->root();
+
+            if (str_starts_with($child, $root.'.')) {
+                $below[] = $child;
+            }
+        }
+
+        sort($below);
+
+        return array_values(array_unique($below));
+    }
+
+    /**
+     * The JSON pointers, relative to `$root`'s array, at which a root registered below it begins: `['/synthetic']`
+     * for `beam.tenancy`. Every value at or inside one of them belongs to that root's own section, not to `$root`'s.
+     *
+     * @return list<string>
+     */
+    public function pointersBelow(string $root): array
+    {
+        return array_map(
+            fn (string $child): string => JsonPointer::from(explode('.', substr($child, strlen($root) + 1))),
+            $this->rootsBelow($root),
+        );
+    }
+
+    /**
+     * `$value` (a config array read for `$root`) without the subtrees the roots registered below it own. A key
+     * the strip empties is dropped with it; anything not an array is returned as it is. Roots ABOVE `$root` are not
+     * consulted: reading a child root keeps its whole subtree.
+     *
+     * @return ($value is array ? array<array-key, mixed> : mixed)
+     */
+    public function withoutRootsBelow(string $root, mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        foreach ($this->rootsBelow($root) as $child) {
+            $value = self::forget($value, explode('.', substr($child, strlen($root) + 1)));
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $value
+     * @param  list<string>  $segments
+     * @return array<array-key, mixed>
+     */
+    private static function forget(array $value, array $segments): array
+    {
+        $segment = array_shift($segments);
+
+        if (! array_key_exists($segment, $value)) {
+            return $value;
+        }
+
+        if ($segments === []) {
+            unset($value[$segment]);
+
+            return $value;
+        }
+
+        if (! is_array($value[$segment])) {
+            return $value;
+        }
+
+        $inner = self::forget($value[$segment], $segments);
+
+        if ($inner === [] && $value[$segment] !== []) {
+            unset($value[$segment]);
+        } else {
+            $value[$segment] = $inner;
+        }
+
+        return $value;
+    }
+
+    /**
      * A config root is a dot path, and so is a registry key; each root segment becomes one key segment. A segment
      * the key grammar refuses is refused here by name rather than registered under a mangled key.
      */

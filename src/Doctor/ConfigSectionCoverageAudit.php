@@ -244,6 +244,10 @@ class ConfigSectionCoverageAudit implements DoctorAudit
 
         $values = (static fn (string $path): mixed => require $path)($registered->packageFile);
 
+        // A root registered below this one owns its subtree of the file (config-sections 13): validated by its own
+        // section, never against this one's schema.
+        $values = $this->sections->withoutRootsBelow($registered->root(), $values);
+
         return is_array($values) ? $values : null;
     }
 

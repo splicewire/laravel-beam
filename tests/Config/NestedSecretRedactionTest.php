@@ -11,6 +11,8 @@ use Splicewire\Beam\Config\ConfigSectionAccess;
 use Splicewire\Beam\Config\ConfigSectionReader;
 use Splicewire\Beam\Config\ConfigSectionRegistry;
 use Splicewire\Beam\Facades\Particle;
+use Splicewire\Beam\Tests\Fixtures\Config\NestChildSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestParentSection;
 use Splicewire\Beam\Tests\Fixtures\Config\VaultSection;
 use Splicewire\Beam\Tests\TestCase;
 
@@ -129,6 +131,38 @@ class NestedSecretRedactionTest extends TestCase
         $this->assertNull($password->value);
         $this->assertNull($row->values['connection']['password']);
         $this->assertSame('db.internal', $row->values['connection']['host']);
+    }
+
+    /**
+     * config-sections 13: `nest.inner` declares `token` secret, and `nest` does not describe `inner` at all. Before the
+     * nested-root rule the parent row served `inner` as an undeclared host key, the child's secret in plain inside it.
+     */
+    public function test_a_child_secret_is_not_served_through_the_parent_values(): void
+    {
+        config()->set('nest', ['label' => 'Nest', 'inner' => ['flag' => true, 'token' => self::FAKE_SECRET]]);
+        app(ConfigSectionRegistry::class)
+            ->section(NestParentSection::class, owner: 'acme/nest', packageFile: realpath(self::FIXTURES.'/package/nest.php'))
+            ->section(NestChildSection::class, owner: 'acme/nest');
+
+        $parent = app(ConfigSectionReader::class)->read(app(ConfigSectionRegistry::class)->get('nest'));
+        $this->assertArrayNotHasKey('inner', $parent->values);
+
+        $bodies = [
+            'reader' => json_encode($parent->toArray()),
+            'rest' => $this->getJson('/beam-config')->assertOk()->getContent(),
+            'frame list' => $this->getJson('/frame/resources/beam-config')->assertOk()->getContent(),
+            'frame detail' => $this->getJson('/frame/resources/beam-config/records/nest')->assertOk()->getContent(),
+            'access (mcp)' => json_encode(array_map(fn ($r) => $r->toArray(), app(ConfigSectionAccess::class)->rows(auth()->user()))),
+        ];
+
+        foreach ($bodies as $transport => $body) {
+            $this->assertStringNotContainsString(self::FAKE_SECRET, $body, "{$transport} leaked the child's secret");
+        }
+
+        // The child row still reports its secret as set, with no value.
+        $token = collect(app(ConfigSectionReader::class)->read(app(ConfigSectionRegistry::class)->get('nest.inner'))->keys)->firstWhere('pointer', '/token');
+        $this->assertTrue($token->secret && $token->set);
+        $this->assertNull($token->value);
     }
 }
 

@@ -227,13 +227,17 @@ class ConfigTenantOverlay
         return $this->applied[app('config')]['layers'][$root] ?? [];
     }
 
-    /** A root's CENTRAL effective value (operator tier included, tenant tier excluded) in the current repository. */
+    /**
+     * A root's CENTRAL effective value (operator tier included, tenant tier excluded) in the current repository,
+     * without the subtrees a root registered BELOW it owns (config-sections 13; see {@see ConfigOverlay::base()}).
+     */
     public function central(string $root): mixed
     {
         $config = app('config');
         $held = $this->applied[$config] ?? null;
+        $central = $held !== null && array_key_exists($root, $held['central']) ? $held['central'][$root] : $config->get($root);
 
-        return $held !== null && array_key_exists($root, $held['central']) ? $held['central'][$root] : $config->get($root);
+        return app(ConfigSectionRegistry::class)->withoutRootsBelow($root, $central);
     }
 
     /**

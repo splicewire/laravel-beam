@@ -17,6 +17,7 @@ use Splicewire\Beam\Config\ConfigSectionSchema;
 use Splicewire\Beam\Data\Config\ConfigKeyData;
 use Splicewire\Beam\Enums\ConfigEffect;
 use Splicewire\Beam\Enums\ConfigTier;
+use Splicewire\Beam\Tests\Fixtures\Config\NestChildSection;
 use Splicewire\Beam\Tests\TestCase;
 
 /**
@@ -297,6 +298,24 @@ class ConfigSectionGeneratorTest extends TestCase
      * build-qa (ConfigSections06BoundaryQaTest, 2026-11-16; credited): a map entry key some entries lack is emitted as
      * `Nested|Optional`; the coverage walker takes the Data member of that union, so the generator accepts its own output.
      */
+    /** config-sections 13: a root registered below the generated one is its own section, never inferred into the parent. */
+    public function test_the_generator_does_not_infer_a_registered_child_root(): void
+    {
+        $file = realpath(__DIR__.'/../Fixtures/Config/package/nest.php');
+        config(['nest' => require $file]);
+        app(ConfigSectionRegistry::class)->section(NestChildSection::class, owner: 'acme/nest');
+
+        $code = $this->generate('nest', $file);
+        $output = Artisan::output();
+        $section = $this->class('NestSection');
+
+        $this->assertSame(0, $code, $output);
+        $this->assertTrue(class_exists($section, false), $output);
+        $properties = array_map(fn (\ReflectionProperty $property): string => $property->getName(), (new ReflectionClass($section))->getProperties(\ReflectionProperty::IS_PUBLIC));
+        $this->assertSame(['label'], $properties, 'the generated parent declares no inner');
+        $this->assertStringNotContainsString('inner', $output);
+    }
+
     public function test_qa_generator_and_coverage_accept_an_optional_nested_data_class(): void
     {
         $dir = sys_get_temp_dir().'/cs06-qa-'.bin2hex(random_bytes(5));

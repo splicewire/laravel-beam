@@ -14,6 +14,8 @@ use Splicewire\Beam\Tests\Fixtures\Config\Cs13CopySection;
 use Splicewire\Beam\Tests\Fixtures\Config\Cs13GateBootReadProvider;
 use Splicewire\Beam\Tests\Fixtures\Config\Cs13GateCleanProvider;
 use Splicewire\Beam\Tests\Fixtures\Config\Cs13GateSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestChildSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestParentSection;
 use Splicewire\Beam\Tests\TestCase;
 
 /**
@@ -82,6 +84,24 @@ class ConfigSectionDoctorGateTest extends TestCase
 
     public function test_the_tier_passes_a_described_section_and_a_provider_that_reads_only_a_deploy_key(): void
     {
+        $report = app(DoctorRunner::class)->run($this->tier());
+
+        $this->assertNotSame(DoctorStatus::Fail, $report->worst(), 'nothing in the tier fails');
+    }
+
+    /**
+     * config-sections 13: a gated parent whose package file holds a child root's block. Without the nested-root rule the
+     * child's keys were uncovered in the parent, and the parent's package defaults (child block included) were checked
+     * against the parent's schema.
+     */
+    public function test_the_doctor_gate_passes_a_parent_whose_package_file_holds_a_child_root(): void
+    {
+        $fixtures = __DIR__.'/../Fixtures/Config';
+        config()->set('nest', array_merge(require $fixtures.'/package/nest.php', require $fixtures.'/host/nest.php'));
+        app(ConfigSectionRegistry::class)
+            ->section(NestParentSection::class, owner: 'splicewire/laravel-beam', packageFile: realpath($fixtures.'/package/nest.php'))
+            ->section(NestChildSection::class, owner: 'splicewire/laravel-beam');
+
         $report = app(DoctorRunner::class)->run($this->tier());
 
         $this->assertNotSame(DoctorStatus::Fail, $report->worst(), 'nothing in the tier fails');

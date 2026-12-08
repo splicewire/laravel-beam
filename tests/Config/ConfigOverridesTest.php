@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Schemastud\Frame\FrameServiceProvider;
 use Splicewire\Beam\Config\ConfigSectionReader;
 use Splicewire\Beam\Config\ConfigSectionRegistry;
@@ -30,7 +31,9 @@ use Splicewire\Beam\Tests\Fixtures\Config\ConfigOperatorActor;
 use Splicewire\Beam\Tests\Fixtures\Config\MapGroupSection;
 use Splicewire\Beam\Tests\Fixtures\Config\MixedGroupSection;
 use Splicewire\Beam\Tests\Fixtures\Config\NearestChildSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestChildSection;
 use Splicewire\Beam\Tests\Fixtures\Config\NestedGroupSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestParentSection;
 use Splicewire\Beam\Tests\Fixtures\Config\PanelsSection;
 use Splicewire\Beam\Tests\Fixtures\Config\ProtectedMapSection;
 use Splicewire\Beam\Tests\Fixtures\Config\ReadsPanelsConfigJob;
@@ -384,6 +387,42 @@ class ConfigOverridesTest extends TestCase
 
         $refused = $this->postJson('/beam-config/save-draft', ['root' => 'qa.group', 'pointer' => '/group', 'op' => 'null'])->assertStatus(422);
         $this->assertStringContainsString('/group/deploy', (string) $refused->json('message'));
+    }
+
+    /* ---- The nested-root rule (config-sections 13): `nest.inner` owns `nest`'s `inner` subtree ---- */
+
+    /** Register the `nest` pair, with `config()` holding the host file's `inner` (`$hostFile`) or only the package's. */
+    private function nest(bool $hostFile = true): void
+    {
+        $package = require self::FIXTURES.'/package/nest.php';
+        config(['nest' => $hostFile ? array_merge($package, require self::FIXTURES.'/host/nest.php') : $package]);
+        app(ConfigSectionRegistry::class)
+            ->section(NestParentSection::class, owner: 'acme/nest', packageFile: realpath(self::FIXTURES.'/package/nest.php'))
+            ->section(NestChildSection::class, owner: 'acme/nest');
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function nestShapes(): array
+    {
+        return ['the host file sets inner' => [true], 'inner is only the package\'s env-bound default' => [false]];
+    }
+
+    #[DataProvider('nestShapes')]
+    public function test_a_child_operator_override_is_not_presented_by_the_parent_as_package_or_host(bool $hostFile): void
+    {
+        $this->nest($hostFile);
+        $override = ! config('nest.inner.flag');
+
+        $this->postJson('/beam-config/save-draft', ['root' => 'nest.inner', 'pointer' => '/flag', 'op' => 'set', 'value' => json_encode($override)])->assertOk();
+        $child = $this->op('publish', ['root' => 'nest.inner'])->assertOk()->json('data');
+
+        $this->assertSame($override, config('nest.inner.flag'), 'the child override reaches config()');
+        $this->assertSame('operator', $this->key($child, '/flag')['tier']);
+
+        $parent = app(ConfigSectionReader::class)->read(app(ConfigSectionRegistry::class)->get('nest'));
+        $this->assertSame(['/label'], array_map(fn ($key) => $key->pointer, $parent->keys), 'the parent presents no key of the child');
+        $this->assertArrayNotHasKey('inner', $parent->values);
+        $this->assertStringNotContainsString('inner', json_encode($parent->toArray()['keys']));
     }
 
     /** build-qa: a declared secret inside a parent-object set never reaches a plain override, a scope or a version. */

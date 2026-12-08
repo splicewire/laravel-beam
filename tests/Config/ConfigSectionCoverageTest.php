@@ -2,8 +2,13 @@
 
 namespace Splicewire\Beam\Tests\Config;
 
+use Rushing\Doctor\Finding;
 use Splicewire\Beam\Config\ConfigSectionCoverage;
+use Splicewire\Beam\Config\ConfigSectionRegistry;
+use Splicewire\Beam\Doctor\ConfigSectionCoverageAudit;
 use Splicewire\Beam\Tests\Fixtures\Config\Cs13CopySection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestChildSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestParentSection;
 use Splicewire\Beam\Tests\TestCase;
 
 /**
@@ -30,5 +35,31 @@ class ConfigSectionCoverageTest extends TestCase
     {
         // `described` is clean, and so is `near`, whose description only starts like the stub.
         $this->assertSame(['/untitled', '/stubbed', '/inner/stubbed'], ConfigSectionCoverage::drafts(Cs13CopySection::class));
+    }
+
+    /**
+     * config-sections 13: `nest` does not describe `inner`, which `nest.inner` owns as a root of its own. Coverage of
+     * `nest` leaves that subtree to the child, and an undescribed sibling key is still uncovered.
+     */
+    public function test_coverage_does_not_report_a_child_root_as_uncovered(): void
+    {
+        $fixtures = __DIR__.'/../Fixtures/Config';
+        config()->set('nest', [...array_merge(require $fixtures.'/package/nest.php', require $fixtures.'/host/nest.php'), 'stray' => 'nobody describes me']);
+        $this->app->instance(ConfigSectionRegistry::class, new ConfigSectionRegistry);
+        app(ConfigSectionRegistry::class)
+            ->section(NestParentSection::class, owner: 'acme/nest', packageFile: realpath($fixtures.'/package/nest.php'))
+            ->section(NestChildSection::class, owner: 'acme/nest');
+
+        $details = array_map(static fn (Finding $finding): string => $finding->detail, app(ConfigSectionCoverageAudit::class)->run());
+        $uncovered = array_values(array_filter($details, static fn (string $detail): bool => str_contains($detail, 'covered by no section key')));
+
+        $this->assertCount(1, $uncovered, implode("\n", $details));
+        $this->assertStringContainsString('nest: 1 key(s) in config() are covered by no section key', $uncovered[0]);
+        $this->assertStringContainsString('/stray', $uncovered[0]);
+        $this->assertStringNotContainsString('/inner', $uncovered[0]);
+
+        foreach ($details as $detail) {
+            $this->assertStringNotContainsString('package defaults in', $detail, 'the parent\'s package defaults validate without the child\'s block');
+        }
     }
 }
