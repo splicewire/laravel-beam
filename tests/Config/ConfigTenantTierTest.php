@@ -18,6 +18,7 @@ use Splicewire\Beam\Config\ConfigSectionAccess;
 use Splicewire\Beam\Config\ConfigSectionReader;
 use Splicewire\Beam\Config\ConfigSectionRegistry;
 use Splicewire\Beam\Config\Overrides\ConfigOverlay;
+use Splicewire\Beam\Config\Overrides\ConfigOverrideLock;
 use Splicewire\Beam\Config\Overrides\ConfigOverrideStore;
 use Splicewire\Beam\Config\Overrides\ConfigTenantOverlay;
 use Splicewire\Beam\Enums\ConfigTier;
@@ -34,6 +35,8 @@ use Splicewire\Beam\Tests\Fixtures\Config\ConfigOperatorActor;
 use Splicewire\Beam\Tests\Fixtures\Config\EnterFakeTenant;
 use Splicewire\Beam\Tests\Fixtures\Config\FakeTenancyContext;
 use Splicewire\Beam\Tests\Fixtures\Config\TenantCatalogSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestChildSection;
+use Splicewire\Beam\Tests\Fixtures\Config\NestParentSection;
 use Splicewire\Beam\Tests\Fixtures\Config\TenantPanelsSection;
 use Splicewire\Beam\Tests\Fixtures\Config\UnreadableTenantStore;
 use Splicewire\Beam\Tests\TestCase;
@@ -1651,5 +1654,23 @@ class ConfigTenantTierTest extends TestCase
 
         app(ConfigTenantOverlay::class)->revert();
         $context->leave();
+    }
+
+    /** config-sections 13: a subtree a root registered below owns is locked through that root, never its parent. */
+    public function test_a_parent_lock_at_or_above_a_child_root_is_refused(): void
+    {
+        config(['nest' => array_merge(require self::FIXTURES.'/package/nest.php', require self::FIXTURES.'/host/nest.php')]);
+        app(ConfigSectionRegistry::class)
+            ->section(NestParentSection::class, owner: 'acme/nest', packageFile: realpath(self::FIXTURES.'/package/nest.php'))
+            ->section(NestChildSection::class, owner: 'acme/nest');
+
+        $this->as('operator');
+
+        foreach (['/inner', '/inner/flag'] as $pointer) {
+            $refused = $this->op('lock', ['root' => 'nest', 'pointer' => $pointer, 'reason' => 'The operator\'s.'])->assertStatus(422)->assertJsonValidationErrors('pointer');
+            $this->assertStringContainsString("{$pointer} reaches the Config Section nest.inner, registered below nest", (string) $refused->json('message'));
+        }
+
+        $this->assertSame(0, ConfigOverrideLock::query()->where('section', 'nest')->count(), 'no lock was written on the parent');
     }
 }

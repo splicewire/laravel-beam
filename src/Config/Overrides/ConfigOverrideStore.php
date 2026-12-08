@@ -969,6 +969,14 @@ class ConfigOverrideStore
             $kind = $kind instanceof ConfigOverrideOp ? $kind : (is_string($kind) ? ConfigOverrideOp::tryFrom($kind) : null)
                 ?? throw ConfigOverrideRefusal::because("ops.{$i}.op", 'An op is set, null or unset.');
 
+            // config-sections 13: a subtree a root registered below this one owns is written through THAT section, with
+            // its own ceilings and secrets. A set or null at it, inside it or above it would land in the child's config
+            // from the parent's row. `unset` stays allowed, so a row the parent wrote before the child registered can
+            // still be cleared.
+            if ($kind !== ConfigOverrideOp::Unset && ($child = $this->childRootAt($registered, $pointer)) !== null) {
+                throw ConfigOverrideRefusal::because("ops.{$i}.pointer", self::childRootReason($registered, $pointer, $child));
+            }
+
             $declared = $registered->section::keyDeclaration(JsonPointer::segments($pointer));
 
             // An `unset` is always allowed: it only removes this tier's own row and gives the key back to the tiers below,
@@ -1509,6 +1517,11 @@ class ConfigOverrideStore
             throw ConfigOverrideRefusal::because('reason', 'A lock needs a reason; the tenant is shown it beside the locked key.');
         }
 
+        // config-sections 13: a subtree a root registered below this one owns is locked through THAT section.
+        if (($child = $this->childRootAt($registered, $pointer)) !== null) {
+            throw ConfigOverrideRefusal::because('pointer', self::childRootReason($registered, $pointer, $child));
+        }
+
         $declared = $registered->section::keyDeclaration(JsonPointer::segments($pointer));
 
         if (! $declared->opensTo(ConfigTier::Tenant) && ! $this->tenantWritableBelow($registered, $pointer)) {
@@ -1579,6 +1592,32 @@ class ConfigOverrideStore
     protected function registered(string $root): RegisteredConfigSection
     {
         return $this->sections->get($root) ?? throw ConfigOverrideRefusal::because('root', "No config section is registered for {$root}.");
+    }
+
+    /**
+     * The root registered below `$registered` whose subtree `$pointer` is at, inside or above (config-sections 13),
+     * or null. The child's pointer is matched segment by segment, so `/inner` is not above `/inner_count`.
+     */
+    protected function childRootAt(RegisteredConfigSection $registered, string $pointer): ?string
+    {
+        $segments = JsonPointer::segments($pointer);
+
+        foreach ($this->sections->rootsBelow($registered->root()) as $child) {
+            $childSegments = explode('.', substr($child, strlen($registered->root()) + 1));
+            $shared = min(count($segments), count($childSegments));
+
+            if (array_slice($segments, 0, $shared) === array_slice($childSegments, 0, $shared)) {
+                return $child;
+            }
+        }
+
+        return null;
+    }
+
+    /** Why a parent op or lock at a child root's subtree is refused, naming the section that owns it. */
+    private static function childRootReason(RegisteredConfigSection $registered, string $pointer, string $child): string
+    {
+        return "{$pointer} reaches the Config Section {$child}, registered below {$registered->root()}; it owns that subtree, so override or lock it there.";
     }
 
     /**

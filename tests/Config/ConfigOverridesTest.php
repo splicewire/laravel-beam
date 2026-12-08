@@ -425,6 +425,27 @@ class ConfigOverridesTest extends TestCase
         $this->assertStringNotContainsString('inner', json_encode($parent->toArray()['keys']));
     }
 
+    public function test_a_parent_op_at_or_inside_a_child_root_is_refused(): void
+    {
+        $this->nest();
+
+        foreach ([['/inner', 'set', ['flag' => false]], ['/inner/flag', 'set', false], ['/inner', 'null', null], ['/inner/flag', 'null', null]] as [$pointer, $op, $value]) {
+            $body = ['root' => 'nest', 'pointer' => $pointer, 'op' => $op] + ($op === 'set' ? ['value' => json_encode($value)] : []);
+            $refused = $this->postJson('/beam-config/save-draft', $body)->assertStatus(422)->assertJsonValidationErrors('ops.0.pointer');
+
+            $this->assertStringContainsString("{$pointer} reaches the Config Section nest.inner, registered below nest", (string) $refused->json('message'), "{$op} {$pointer}");
+        }
+
+        // Above the child is only the section root here, which no op may address.
+        $this->postJson('/beam-config/save-draft', ['root' => 'nest', 'pointer' => '/', 'op' => 'set', 'value' => json_encode(['label' => 'x', 'inner' => ['flag' => false]])])
+            ->assertStatus(422)->assertJsonValidationErrors('ops.0.pointer');
+
+        $this->assertSame(0, DB::connection('central')->table(Beam::table('config_overrides'))->where('section', 'nest')->count(), 'nothing was written to the parent');
+
+        // The child's own door is unchanged.
+        $this->postJson('/beam-config/save-draft', ['root' => 'nest.inner', 'pointer' => '/flag', 'op' => 'set', 'value' => 'false'])->assertOk();
+    }
+
     /** build-qa: a declared secret inside a parent-object set never reaches a plain override, a scope or a version. */
     public function test_qa_parent_object_does_not_store_secret_children_in_plaintext(): void
     {
