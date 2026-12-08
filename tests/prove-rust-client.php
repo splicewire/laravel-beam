@@ -30,9 +30,11 @@
  *
  * The crate's README and `src/lib.rs` show a caller using the services the crate commits, and `cargo test` compiles
  * those examples. They are written against RustClientModels::COMMITTED, so for any other model the tests run without
- * the doc examples (`cargo test --tests`): the generated code has none of its own, because every fence in a carried
- * description is marked `text`. The crate's `examples/` call the committed model's services too, and
- * `cargo clippy --all-targets` compiles them, so they are left out of the copy for any other model.
+ * the doc examples (`cargo test --tests`). The generated code has none of its own, because every fence in a carried
+ * description is marked `text`, and that is checked for every model: `cargo test --doc -- --list` has `rustdoc` name
+ * each doc test it finds without running one, and none may be in `src/api/`. A control adds a doc comment with a Rust
+ * fence to the generated module and the list has to name it. The crate's `examples/` call the committed model's
+ * services too, and `cargo clippy --all-targets` compiles them, so they are left out of the copy for any other model.
  *
  * It needs `cargo` on the PATH and exits 2 naming the install when it is missing. It never writes to `<crate dir>`
  * except a build directory of its own, `target/splicewire-rust-proof` (under `CARGO_TARGET_DIR` when that is set).
@@ -40,6 +42,11 @@
  * directory for the same package, so a copy built there leaves binaries that `cargo test` in the crate then runs as
  * its own. `--model=<name>` keeps one model and can be given more than once; `--keep` leaves the temporary crates in
  * place and prints where.
+ *
+ * One proof runs at a time on a machine. A model's temporary crate is at one path, because Cargo builds a package
+ * again for each path it is found at and keeps every build, so a new path for each run would fill the build
+ * directory. A run therefore holds a lock for as long as it lasts, and a second run, from this checkout or another,
+ * waits for it rather than change the files the first is building. The next run replaces a crate `--keep` left.
  */
 
 use Splicewire\Beam\Codegen\Polyglot\Rust\TableWriter;
@@ -153,8 +160,25 @@ $remove = static function (string $path) use (&$remove): void {
     rmdir($path);
 };
 
+$lock = fopen(sys_get_temp_dir().'/splicewire-rust-proof.lock', 'c');
+
+if ($lock === false) {
+    fwrite(STDERR, 'rust client: the lock file could not be opened in '.sys_get_temp_dir().".\n");
+    exit(2);
+}
+
+if (! flock($lock, LOCK_EX | LOCK_NB)) {
+    fwrite(STDOUT, "waiting for another run of this proof to end\n");
+
+    if (! flock($lock, LOCK_EX)) {
+        fwrite(STDERR, "rust client: the lock was not taken.\n");
+        exit(2);
+    }
+}
+
 $failed = false;
 $replay = 'cargo test --test conformance';
+$doctests = 'cargo test --doc -- --list';
 
 foreach ($models as $model) {
     $recorded = in_array($model, WireCorpusModels::NAMES, true);
@@ -170,6 +194,7 @@ foreach ($models as $model) {
         }, []],
         ...($recorded ? ['replay' => [$replay.' -- --show-output', []]] : []),
         'doc' => ['cargo doc --no-deps', ['RUSTDOCFLAGS' => '-D warnings']],
+        'doctest' => [$doctests, []],
     ];
 
     $files = RustClientModels::files($model);
@@ -247,6 +272,18 @@ foreach ($models as $model) {
             }
         }
 
+        if ($step === 'doctest') {
+            // The list ends with its own count, so a list that was never printed is not read as an empty one.
+            $listed = preg_match('/^(\d+) tests?, \d+ benchmarks?$/m', $output, $total) === 1 ? (int) $total[1] : null;
+            $generated = (int) preg_match_all('#^src/api/#m', $output);
+            $note = sprintf(' (%s doc tests found, %d of them in src/api/)', $listed ?? 'no count of', $generated);
+
+            if ($status === 0 && ($listed === null || $generated !== 0)) {
+                $status = 1;
+                $note .= $listed === null ? ': rustdoc printed no list' : ': a description was left as code rustdoc would run';
+            }
+        }
+
         fwrite(STDOUT, sprintf("  %-7s %s%s\n", $step, $status === 0 ? 'ok' : 'FAILED', $note));
 
         if ($status !== 0) {
@@ -267,13 +304,20 @@ foreach ($models as $model) {
     [$status] = $run($work, 'cargo clippy --all-targets -- -D warnings');
     $lintControl = $status !== 0;
 
+    // Control 2b: a doc comment with a Rust fence in the generated module has to be in the list of doc tests. The
+    // list names a test and does not run it.
+    file_put_contents($module, $written."\n/// ```\n/// assert!(false);\n/// ```\npub fn never_run() {}\n");
+    [$status, $output] = $run($work, $doctests);
+    $doctestControl = $status === 0 && preg_match('#^src/api/mod\.rs - #m', $output) === 1;
+
     file_put_contents($module, $written);
 
     $problems = [
         ...($formatControl ? [] : ['fmt passed a mis-indented generated line']),
         ...($lintControl ? [] : ['clippy passed an unused function in src/api/mod.rs']),
+        ...($doctestControl ? [] : ['the list of doc tests did not name a Rust fence added to src/api/mod.rs']),
     ];
-    $shown = 'a mis-indented line fails fmt; an unused function fails clippy';
+    $shown = 'a mis-indented line fails fmt; an unused function fails clippy; a Rust fence in a doc comment is listed as a doc test';
 
     if ($recorded) {
         // Control 3: a recorded request that is not what the client sends has to fail the replay.
@@ -332,6 +376,6 @@ foreach ($models as $model) {
     }
 }
 
-fwrite(STDOUT, "\nrust client: ".($failed ? 'FAILED' : 'every model passes fmt, clippy, build, test and doc, every model with a corpus replays it, and every control fails as it should')."\n");
+fwrite(STDOUT, "\nrust client: ".($failed ? 'FAILED' : 'every model passes fmt, clippy, build, test and doc, no model has a doc test in its generated code, every model with a corpus replays it, and every control fails as it should')."\n");
 
 exit($failed ? 1 : 0);

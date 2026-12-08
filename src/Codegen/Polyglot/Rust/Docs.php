@@ -12,6 +12,11 @@ namespace Splicewire\Beam\Codegen\Polyglot\Rust;
  * columns at most (four would start a code block), and every fenced block is marked `text`. What the text says is
  * kept; only what `rustdoc` would have made of it changes.
  *
+ * A block quote and a list item hold blocks of their own, so both rules are kept after their markers too. A fence
+ * that opens after a `>` or a list marker is written at the margin, marked `text`, and its lines lose the markers it
+ * opened after: here a block is never left for `rustdoc` to find the end of inside a container. And the text after a
+ * marker begins four columns on at most, because a fifth would start a code block there.
+ *
  * A doc line is never measured against the line width: `rustfmt` leaves a comment as it is written.
  */
 final class Docs
@@ -64,38 +69,144 @@ final class Docs
 
         $out = [];
         $fence = null;
+        $within = [];
 
         foreach ($lines as $line) {
             if ($fence !== null) {
-                $closes = preg_match('/^ {0,3}('.preg_quote($fence[0], '/').'{'.strlen($fence).',})$/', $line) === 1;
-                $out[] = $closes ? $fence : $line;
-                $fence = $closes ? null : $fence;
+                $inside = self::inside($line, $within);
 
-                continue;
+                if ($inside !== null) {
+                    $closes = preg_match('/^ {0,3}('.preg_quote($fence[0], '/').'{'.strlen($fence).',})$/', $inside) === 1;
+                    $out[] = $closes ? $fence : $inside;
+                    $fence = $closes ? null : $fence;
+
+                    continue;
+                }
+
+                // The container the fence opened in has ended, and the fence with it: this line is read afresh.
+                $out[] = $fence;
+                $fence = null;
             }
 
+            [$markers, $rest] = self::markers($line);
+
             // A line of backticks opens a fence only when nothing after them is a backtick: otherwise it is a code span.
-            if (preg_match('/^ *(`{3,})[^`]*$/', $line, $opening) === 1 || preg_match('/^ *(~{3,})/', $line, $opening) === 1) {
+            if (preg_match('/^ *(`{3,})[^`]*$/', $rest, $opening) === 1 || preg_match('/^ *(~{3,})/', $rest, $opening) === 1) {
                 $fence = $opening[1];
+                $within = self::container($markers, strspn($rest, ' '));
                 $out[] = $fence.'text';
 
                 continue;
             }
 
-            $out[] = self::prose($line);
+            $out[] = self::prose($markers, $rest);
         }
 
         // A fence the text never closes would take in whatever doc line follows it.
         return $fence === null ? $out : [...$out, $fence];
     }
 
-    private static function prose(string $line): string
+    /**
+     * The block-quote and list markers a line begins with, each with the spaces before it, and what follows them.
+     *
+     * This reads more than Markdown does (a number that could not start a list where it stands is still taken for a
+     * marker), which is the safe side: what follows a marker is held to the rules for the start of a line.
+     *
+     * @return array{list<array{int, string}>, string}
+     */
+    private static function markers(string $line): array
     {
-        $lead = strspn($line, ' ');
-        $indent = min(3, $lead);
+        $markers = [];
+
+        while (preg_match('/^( *)(>|(?:[-+*]|\d{1,9}[.)])(?= |$))/', $line, $marker) === 1) {
+            $markers[] = [strlen($marker[1]), $marker[2]];
+            $line = substr($line, strlen($marker[0]));
+        }
+
+        return [$markers, $line];
+    }
+
+    /**
+     * What each later line of a block has to begin with to be inside the containers the block opened in: `>` for a
+     * block quote, and for a list item the number of columns its text began at.
+     *
+     * @param  list<array{int, string}>  $markers
+     * @return list<int|null>
+     */
+    private static function container(array $markers, int $gap): array
+    {
+        $within = [];
+
+        foreach ($markers as $at => [$spaces, $marker]) {
+            if ($marker === '>') {
+                $within[] = null;
+
+                continue;
+            }
+
+            // A block quote's marker takes the space after it, and a list marker with nothing after it, or with more
+            // than four spaces, takes one.
+            $before = $at > 0 && $markers[$at - 1][1] === '>' ? max(0, $spaces - 1) : $spaces;
+            $after = $markers[$at + 1][0] ?? $gap;
+
+            $within[] = $before + strlen($marker) + ($after === 0 || $after > 4 ? 1 : $after);
+        }
+
+        return $within;
+    }
+
+    /**
+     * A line of a block without the markers of the containers the block opened in, or null when the line is outside
+     * one of them.
+     *
+     * @param  list<int|null>  $within
+     */
+    private static function inside(string $line, array $within): ?string
+    {
+        foreach ($within as $columns) {
+            if ($columns === null) {
+                if (preg_match('/^ {0,3}> ?/', $line, $quote) !== 1) {
+                    return null;
+                }
+
+                $line = substr($line, strlen($quote[0]));
+
+                continue;
+            }
+
+            // A blank line is inside a list item whatever it is indented by.
+            if ($line === '') {
+                return '';
+            }
+
+            if (strspn($line, ' ') < $columns) {
+                return null;
+            }
+
+            $line = substr($line, $columns);
+        }
+
+        return $line;
+    }
+
+    /**
+     * @param  list<array{int, string}>  $markers
+     */
+    private static function prose(array $markers, string $rest): string
+    {
+        // Four columns of indent would be a code block at the start of a line, and five after a marker, which takes
+        // the first of them.
+        $lead = '';
+
+        foreach ($markers as $at => [$spaces, $marker]) {
+            $lead .= str_repeat(' ', min($at === 0 ? 3 : 4, $spaces)).$marker;
+        }
+
+        $spaces = strspn($rest, ' ');
+        $lead .= str_repeat(' ', min($markers === [] ? 3 : 4, $spaces));
 
         // Even entries are text, odd entries are runs of backticks.
-        $parts = preg_split('/(`+)/', substr($line, $lead), -1, PREG_SPLIT_DELIM_CAPTURE) ?: [];
+        $parts = preg_split('/(`+)/', substr($rest, $spaces), -1, PREG_SPLIT_DELIM_CAPTURE) ?: [];
         $count = count($parts);
         $out = '';
 
@@ -125,7 +236,7 @@ final class Docs
             $at = $closing;
         }
 
-        return str_repeat(' ', $indent).$out;
+        return $lead.$out;
     }
 
     private static function escaped(string $text): string
