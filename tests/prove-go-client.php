@@ -45,8 +45,9 @@
  * query argument is changed in a generated service, and each must fail the replay on a case, with the difference
  * named.
  *
- * The module's root holds an example written against the services GoClientModels::COMMITTED has, and `go test`
- * compiles it, so it is left out of the copy for any other model.
+ * The module holds two things written against the services GoClientModels::COMMITTED has: `example_test.go` at its
+ * root, which `go test` compiles and runs, and the programs of `examples/`, which `go build` compiles. Both are left
+ * out of the copy for any other model. The build step says how many programs it compiled, counted by `go list`.
  *
  * It needs `go` on the PATH and exits 2 naming the install when it is missing. It never writes to `<module dir>`;
  * what it compiles is kept in Go's own build cache. Every command runs with the module proxy off: the module depends
@@ -63,8 +64,9 @@ require __DIR__.'/../vendor/autoload.php';
 // The last release of the line the module's `go.mod` names as its minimum.
 $floor = 'go1.22.12';
 
-// The files of the module's root that name the services of the committed model.
-$committedOnly = ['example_test.go'];
+// What the module's root holds that names the services of the committed model: a file of examples and a directory of
+// programs.
+$committedOnly = ['example_test.go', 'examples'];
 
 $behaviour = __DIR__.'/Codegen/Polyglot/Go/behaviour/stress_test.go';
 
@@ -313,6 +315,14 @@ foreach ($models as $model) {
             // `gofmt -l` lists the files it would change and exits 0 whether or not it lists any.
             if ($step === 'fmt' && $status === 0 && $output !== '') {
                 $status = 1;
+            }
+
+            if ($step === 'build') {
+                // The programs of `examples/` are the packages named `main` there, counted in the copy that was built.
+                $programs = is_dir($work.'/examples') ? (int) preg_match_all('/^main$/m', $run($work, $toolchain, "go list -f '{{.Name}}' ./examples/...")[1]) : 0;
+                $note = $model === GoClientModels::COMMITTED
+                    ? sprintf(' (%d %s of examples/ among what is built)', $programs, $programs === 1 ? 'program' : 'programs')
+                    : ' (without the programs of examples/, which name services of the committed client)';
             }
 
             if ($step === 'test') {

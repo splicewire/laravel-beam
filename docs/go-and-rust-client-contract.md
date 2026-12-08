@@ -665,16 +665,17 @@ splicewire/go-connector                      splicewire/rust-connector
     table_test.go G  how each method is called tests/conformance/
     replay_test.go   hand-written                table.rs         G  how each method is called
   example_test.go    hand-written                main.rs, replay.rs  hand-written
-                                               examples/             hand-written
+  examples/          hand-written              examples/             hand-written
 ```
 
 Both replays read the same files of the corpus at the same path. Each has one generated file, the table, beside a
 harness written by hand.
 
-The Rust repository's `examples/` holds programs written against the services it commits. `live_proof.rs` is the one
-program in that repository that calls a server: it is run by hand against a fresh install and never by a test.
-`composer polyglot:rust-client` compiles the examples for the committed model and leaves them out of the copy for any
-other model, because they name services only the committed model has.
+Each repository's `examples/` holds programs written against the services it commits. One program in each calls a
+server, `live_proof.rs` in the Rust repository and `liveproof/main.go` in the Go one: it is run by hand against a fresh
+install and never by a test. `composer polyglot:rust-client` and `composer polyglot:go-client` compile the programs for
+the committed model and leave them out of the copy for any other model, because they name services only the committed
+model has.
 
 The Go repository's `example_test.go`, at its root, holds the examples `go doc` shows for the package. They are written
 against the services the repository commits, and `go test` runs them through the runtime's recorder.
