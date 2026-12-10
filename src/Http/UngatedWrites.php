@@ -24,10 +24,11 @@ use ReflectionNamedType;
  *
  * A route in scope counts as GATED when any of these holds:
  *
- * - its middleware includes a `can:` or `require.*` gate;
- * - its handler's code (comments stripped) calls the authorization API (`->authorize(`,
- *   `Gate::authorize|allows|denies|check|inspect(`, `->can(`, `->cannot(`);
- * - its request Data (`#[RequestFromData]`) or a FormRequest parameter declares `authorize()`.
+ * - its middleware includes a named permission `can:` gate or a `require.*` gate; an entitlement `can:entitlement:*`
+ *   checks the principal only and does not carry scope;
+ * - its handler's code (comments stripped) calls scope authorization (`->authorize(`, `authorizeCarried(`,
+ *   `Gate::authorize|allows|denies|check|inspect(`, `->can(`, `->cannot(`); literal entitlement checks alone do not;
+ * - its request Data (`#[RequestFromData]`) or a FormRequest parameter declares scope-checking `authorize()`.
  *
  * Everything else is listed. A route with no authentication middleware (`auth`, `auth:*` or an Authenticate class;
  * `AuthenticateSession` authenticates nobody) is marked PUBLIC: a door by design, or an open write. Ids are stable
@@ -58,7 +59,7 @@ final class UngatedWrites
 
     private const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
-    private const AUTHORIZES = '/->authorize\(|Gate::(authorize|allows|denies|check|inspect)\(|->can\(|->cannot\(/';
+    private const AUTHORIZES = '/->(?:authorizeCarried|authorize|allows|denies|check|inspect|can|cannot)\(|Gate::(authorize|allows|denies|check|inspect)\(/';
 
     /** @return array<string, array{handler: string, public: bool}> id => what it is, sorted by id */
     public function find(): array
@@ -161,7 +162,8 @@ final class UngatedWrites
     private function gatedByMiddleware(array $middleware): bool
     {
         foreach ($middleware as $name) {
-            if (str_starts_with($name, 'can:') || str_starts_with($name, 'require.')) {
+            if ((str_starts_with($name, 'can:') && ! str_starts_with($name, 'can:entitlement:'))
+                || str_starts_with($name, 'require.')) {
                 return true;
             }
         }
@@ -193,7 +195,20 @@ final class UngatedWrites
      */
     private function handlerAuthorizes(ReflectionFunctionAbstract $handler): bool
     {
-        return preg_match(self::AUTHORIZES, $this->code($handler)) === 1;
+        return preg_match(self::AUTHORIZES, $this->withoutEntitlementChecks($this->code($handler))) === 1;
+    }
+
+    /**
+     * Literal entitlement checks establish the principal half only; remove them before looking for a scope gate.
+     * Dynamic ability expressions remain visible and conservatively count as authorization.
+     */
+    private function withoutEntitlementChecks(string $code): string
+    {
+        return preg_replace(
+            '~(?:Gate::(?:authorize|allows|denies|check|inspect)|->(?:authorizeCarried|authorize|allows|denies|check|inspect|can|cannot))\s*\(\s*(["\x27])entitlement:[^"\x27]*\1(?:\s*,[^)]*)?\)~',
+            '',
+            $code,
+        ) ?? $code;
     }
 
     /** A function's source with comments removed, or '' when it cannot be read. */
@@ -221,7 +236,7 @@ final class UngatedWrites
         return $code;
     }
 
-    /** Declares `authorize()`, and its body is more than `return true;` (review-r1: that gates nothing). */
+    /** An entitlement-only authorize() is not a scope gate; a no-op body gates nothing. */
     private function authorizes(string $class): bool
     {
         if (! method_exists($class, 'authorize')) {
@@ -229,9 +244,14 @@ final class UngatedWrites
         }
 
         $code = $this->code(new ReflectionMethod($class, 'authorize'));
+        $withoutEntitlements = $this->withoutEntitlementChecks($code);
+        if ($withoutEntitlements !== $code) {
+            return preg_match(self::AUTHORIZES, $withoutEntitlements) === 1;
+        }
+
         $body = preg_replace('/\s+/', '', substr($code, (int) strpos($code, '{')));
 
-        return $body !== '{returntrue;}';
+        return ! in_array($body, ['{returntrue;}', '{return;}'], true);
     }
 
     /** A `#[RequestFromData]` Data or a FormRequest parameter that declares a real `authorize()`. */

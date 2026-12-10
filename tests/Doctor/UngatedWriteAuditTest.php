@@ -13,8 +13,9 @@ use Splicewire\Beam\Tests\TestCase;
 /**
  * app-walkthrough APP-08 (APP-11): a hand-written write route has no `ability:` slot, so nothing declares who may call
  * it unless the route or the handler does. `http.ungated-write` names every POST/PUT/PATCH/DELETE route with no gate:
- * no `can:`/`require.*` middleware, no authorization call in its handler (comments do not count), and no `authorize()`
- * on its request Data or FormRequest. Particle routes (their ops declare `ability:`) and an explicit list of framework
+ * no named permission `can:`/`require.*` middleware, no scope authorization call in its handler (comments do not count),
+ * and no scope-checking `authorize()` on its request Data or FormRequest. Entitlements alone carry no scope. Particle
+ * routes (their ops declare `ability:`) and an explicit list of framework
  * namespaces are out of scope. A route with no authentication middleware at all is a PUBLIC door.
  */
 class UngatedWriteAuditTest extends TestCase
@@ -25,12 +26,23 @@ class UngatedWriteAuditTest extends TestCase
 
         Route::post('fixture/open', [UngatedWriteFixtureController::class, 'open'])->middleware('auth');
         Route::post('fixture/can', [UngatedWriteFixtureController::class, 'open'])->middleware(['auth', 'can:billing.manage']);
+        Route::post('fixture/entitlement-middleware', [UngatedWriteFixtureController::class, 'open'])
+            ->middleware(['auth', 'can:entitlement:os.operate']);
+        Route::post('fixture/entitlement-prefix-mismatch', [UngatedWriteFixtureController::class, 'open'])
+            ->middleware(['auth', 'can:entitlement']);
+        Route::post('fixture/dynamic-authorization', [UngatedWriteFixtureController::class, 'checksDynamicAuthorization'])
+            ->middleware('auth');
+        Route::post('fixture/entitlement-handler', [UngatedWriteFixtureController::class, 'checksEntitlement'])->middleware('auth');
+        Route::post('fixture/carried', [UngatedWriteFixtureController::class, 'checksCarried'])->middleware('auth');
+        Route::post('fixture/data-entitlement', [UngatedWriteFixtureController::class, 'dataEntitlement'])->middleware('auth');
+        Route::post('fixture/data-entitlement-method-chain', [UngatedWriteFixtureController::class, 'dataEntitlementMethodChain'])->middleware('auth');
         Route::post('fixture/in-handler', [UngatedWriteFixtureController::class, 'checksInHandler'])->middleware('auth');
         Route::post('fixture/data-authorize', [UngatedWriteFixtureController::class, 'dataAuthorizes'])->middleware('auth');
         Route::post('fixture/public', [UngatedWriteFixtureController::class, 'open']);
         Route::post('fixture/untyped', [UngatedWriteFixtureController::class, 'untyped'])->middleware('auth');
         Route::post('fixture/commented', [UngatedWriteFixtureController::class, 'commentedGate'])->middleware('auth');
         Route::post('fixture/form-request', [UngatedWriteFixtureController::class, 'formRequest'])->middleware('auth');
+        Route::post('fixture/form-request-entitlement-method-chain', [UngatedWriteFixtureController::class, 'formRequestEntitlementMethodChain'])->middleware('auth');
         Route::post('fixture/form-request-open', [UngatedWriteFixtureController::class, 'openFormRequest'])->middleware('auth');
         Route::post('fixture/session-only', [UngatedWriteFixtureController::class, 'untyped'])
             ->middleware(\Illuminate\Session\Middleware\AuthenticateSession::class);
@@ -49,6 +61,11 @@ class UngatedWriteAuditTest extends TestCase
         $this->assertSame([
             'POST fixture/closure',
             'POST fixture/commented',
+            'POST fixture/data-entitlement',
+            'POST fixture/data-entitlement-method-chain',
+            'POST fixture/entitlement-handler',
+            'POST fixture/entitlement-middleware',
+            'POST fixture/form-request-entitlement-method-chain',
             'POST fixture/form-request-open',
             'POST fixture/invokable',
             'POST fixture/open',
@@ -56,6 +73,9 @@ class UngatedWriteAuditTest extends TestCase
             'POST fixture/session-only',
             'POST fixture/untyped',
         ], array_keys($found));
+        $this->assertArrayNotHasKey('POST fixture/can', $found, 'A named permission gate remains a gate.');
+        $this->assertArrayNotHasKey('POST fixture/entitlement-prefix-mismatch', $found, 'A non-matching entitlement middleware name remains a gate.');
+        $this->assertArrayNotHasKey('POST fixture/dynamic-authorization', $found, 'A dynamic ability check remains a gate.');
         $this->assertFalse($found['POST fixture/open']['public']);
         $this->assertTrue($found['POST fixture/public']['public']);
         // AuthenticateSession re-checks a session; it authenticates nobody.
@@ -76,6 +96,22 @@ class UngatedWriteAuditTest extends TestCase
 }
 
 class UngatedWriteFixtureData {}
+
+class UngatedWriteEntitlementMethodChainData
+{
+    public static function authorize(): bool
+    {
+        return Gate::forUser(auth()->user())->allows('entitlement:os.operate');
+    }
+}
+
+class UngatedWriteEntitlementData
+{
+    public static function authorize(): bool
+    {
+        return Gate::allows('entitlement:os.operate');
+    }
+}
 
 class UngatedWriteAuthorizingData
 {
@@ -98,6 +134,39 @@ class UngatedWriteFixtureController
     {
         Gate::authorize('billing.manage');
 
+        return 'ok';
+    }
+
+    public function checksEntitlement(): string
+    {
+        Gate::authorize('entitlement:os.operate');
+
+        return 'ok';
+    }
+
+    public function checksCarried(): string
+    {
+        $this->authorizeCarried('credential:read');
+
+        return 'ok';
+    }
+
+    public function checksDynamicAuthorization(): string
+    {
+        Gate::authorize((string) config('test.authorization_ability'));
+
+        return 'ok';
+    }
+
+    #[RequestFromData(UngatedWriteEntitlementData::class)]
+    public function dataEntitlement(): string
+    {
+        return 'ok';
+    }
+
+    #[RequestFromData(UngatedWriteEntitlementMethodChainData::class)]
+    public function dataEntitlementMethodChain(): string
+    {
         return 'ok';
     }
 
@@ -124,6 +193,11 @@ class UngatedWriteFixtureController
         return 'ok';
     }
 
+    public function formRequestEntitlementMethodChain(UngatedWriteEntitlementMethodChainRequest $request): string
+    {
+        return 'ok';
+    }
+
     public function openFormRequest(UngatedWriteOpenRequest $request): string
     {
         return 'ok';
@@ -144,6 +218,14 @@ class UngatedWriteOpenRequest extends \Illuminate\Foundation\Http\FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+}
+
+class UngatedWriteEntitlementMethodChainRequest extends \Illuminate\Foundation\Http\FormRequest
+{
+    public function authorize(): bool
+    {
+        return $this->user()->can('entitlement:os.operate');
     }
 }
 
