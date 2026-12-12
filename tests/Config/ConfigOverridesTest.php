@@ -213,9 +213,16 @@ class ConfigOverridesTest extends TestCase
         $this->op('publish', ['root' => 'panels'])->assertOk();
         $this->assertTrue($this->probe()['enabled']);
 
+        // A PENDING unset is served as an op unset entry (config-sections 10b inherit-diff fix): the draft no longer holds
+        // the pointer, and the row says so, so a client diffs the inherit instead of reading "nothing pending".
         $row = $this->draft('/enabled', 'unset')->assertOk()->json('data');
-        $this->assertSame([], $row['overrides'], 'unset removes the tier\'s entry for the pointer');
-        $this->op('publish', ['root' => 'panels'])->assertOk();
+        $this->assertTrue($row['pins']['draftPending']);
+        $this->assertSame([['pointer' => '/enabled', 'op' => 'unset', 'value' => null]], array_map(
+            fn (array $o): array => ['pointer' => $o['pointer'], 'op' => $o['op'], 'value' => $o['value']],
+            $row['overrides'],
+        ), 'the pending unset is served, not dropped');
+        $published = $this->op('publish', ['root' => 'panels'])->assertOk()->json('data');
+        $this->assertSame([], $published['overrides'], 'once published, nothing is pending and the pointer inherits');
 
         $this->assertFalse($this->probe()['enabled'], 'unset inherits the HOST value (false), not the package value (true)');
     }

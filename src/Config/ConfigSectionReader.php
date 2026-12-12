@@ -272,6 +272,35 @@ class ConfigSectionReader
                 );
             }
 
+            // A PENDING draft that no longer holds a pointer the published version holds is an unset waiting to publish
+            // (config-sections 10b, the inherit diff): serve it as an op unset entry, so a client diffs the inherit
+            // instead of reading nothing pending. A pointer a drafted ancestor now covers is not unset, it is rewritten
+            // by that ancestor. With nothing pending, what the draft dropped already inherits and nothing is served. The
+            // unsets come from the SAME layer the row folds (tenant-restricted on a tenant read), so a pointer the tenant
+            // may not see, closed to its tier or under an operator lock, is never named here (10b review).
+            if ($scope->head_version !== $scope->published_version) {
+                $drafted = array_map('strval', array_keys($scope->draftEntries()));
+
+                foreach ($entries as $pointer => $entry) {
+                    $pointer = (string) $pointer;
+                    $covered = array_filter($drafted, fn (string $at): bool => $at === $pointer || str_starts_with($pointer, rtrim($at, '/').'/'));
+
+                    if ($covered !== []) {
+                        continue;
+                    }
+
+                    $overrides[] = new ConfigOverrideData(
+                        pointer: $pointer,
+                        op: ConfigOverrideOp::Unset,
+                        value: null,
+                        secret: $entry->secret,
+                        set: false,
+                        setAt: null,
+                        revision: '',
+                    );
+                }
+            }
+
             return [$layer, $overrides, new ConfigPinsData(
                 draft: $store->versionNumber($scope, $scope->head_version),
                 published: $store->versionNumber($scope, $scope->published_version),

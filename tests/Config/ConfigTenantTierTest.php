@@ -38,6 +38,7 @@ use Splicewire\Beam\Tests\Fixtures\Config\TenantCatalogSection;
 use Splicewire\Beam\Tests\Fixtures\Config\NestChildSection;
 use Splicewire\Beam\Tests\Fixtures\Config\NestParentSection;
 use Splicewire\Beam\Tests\Fixtures\Config\TenantPanelsSection;
+use Splicewire\Beam\Tests\Fixtures\Config\TenantPanelsThemeClosedSection;
 use Splicewire\Beam\Tests\Fixtures\Config\UnreadableTenantStore;
 use Splicewire\Beam\Tests\TestCase;
 
@@ -197,6 +198,56 @@ class ConfigTenantTierTest extends TestCase
         $this->assertSame(0, DB::connection('central')->table(Beam::table('config_scopes'))->count());
         $this->assertSame(0, DB::connection('tenant_b')->table(Beam::table('config_scopes'))->count());
         $this->assertGreaterThan(0, DB::connection('tenant_a')->table(Beam::table('versions'))->count(), "the history is in A's workspace");
+    }
+
+    public function test_a_pending_tenant_unset_is_served_as_an_unset_override_until_published(): void
+    {
+        $this->as('tenant-admin');
+        $this->set('/review', true, 'a')->assertOk();
+        $this->publish('a')->assertOk();
+
+        $row = $this->op('save-draft', ['root' => 'tpanels', 'pointer' => '/review', 'op' => 'unset', 'value' => null], 'a')->assertOk()->json('data');
+        $this->assertSame('tenant', $row['tier']);
+        $this->assertTrue($row['pins']['draftPending']);
+        $this->assertSame([['/review', 'unset']], array_map(fn (array $o): array => [$o['pointer'], $o['op']], $row['overrides']));
+        $this->assertTrue($this->probe('a')['review'], 'the unset is only a draft: the published override still applies');
+
+        $published = $this->publish('a')->assertOk()->json('data');
+        $this->assertSame([], $published['overrides']);
+        $this->assertFalse($this->probe('a')['review'], 'published, the key inherits again');
+    }
+
+    public function test_a_pending_tenant_unset_is_never_served_for_a_pointer_the_tenant_may_not_see(): void
+    {
+        $this->as('tenant-admin');
+        $this->set('/review', true, 'a')->assertOk();
+        $this->set('/theme', 'pink', 'a')->assertOk();
+        $this->set('/group/label', 'mine', 'a')->assertOk();
+        $this->publish('a')->assertOk();
+
+        // Both drafted away while the tenant could still see them; the draft stays pending.
+        $this->op('save-draft', ['root' => 'tpanels', 'pointer' => '/review', 'op' => 'unset', 'value' => null], 'a')->assertOk();
+        $this->op('save-draft', ['root' => 'tpanels', 'pointer' => '/theme', 'op' => 'unset', 'value' => null], 'a')->assertOk();
+
+        // Then the operator locks /review, and a package update closes /theme to the tenant tier.
+        $this->as('operator');
+        $this->op('lock', ['root' => 'tpanels', 'pointer' => '/review', 'reason' => 'Fixed by the operator.'])->assertOk();
+        $this->app->instance(ConfigSectionRegistry::class, new ConfigSectionRegistry);
+        foreach ([ConfigOverrideStore::class, ConfigOverlay::class, ConfigTenantOverlay::class, ConfigSectionReader::class] as $singleton) {
+            $this->app->forgetInstance($singleton);
+        }
+        app(ConfigSectionRegistry::class)->section(TenantPanelsThemeClosedSection::class, owner: 'acme/tpanels', packageFile: realpath(self::FIXTURES.'/package/tpanels.php'));
+        app(ConfigOverlay::class)->sync();
+
+        $this->as('tenant-admin');
+        $row = $this->op('save-draft', ['root' => 'tpanels', 'pointer' => '/group/label', 'op' => 'unset', 'value' => null], 'a')->assertOk()->json('data');
+
+        $this->assertTrue($row['pins']['draftPending']);
+        $this->assertSame(
+            [['/group/label', 'unset']],
+            array_map(fn (array $o): array => [$o['pointer'], $o['op']], $row['overrides']),
+            'the locked /review and the closed /theme stay hidden from the tenant row; only the visible unset is served',
+        );
     }
 
     public function test_revert_restores_the_central_effective_value_including_the_operator_override(): void
