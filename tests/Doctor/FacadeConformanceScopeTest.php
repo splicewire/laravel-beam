@@ -2,6 +2,7 @@
 
 namespace Splicewire\Beam\Tests\Doctor;
 
+use Splicewire\Beam\Doctor\Support\ConfigKeyScanner;
 use Splicewire\Beam\Doctor\Support\FacadeConformanceScope;
 use Splicewire\Beam\Tests\TestCase;
 
@@ -155,6 +156,38 @@ class FacadeConformanceScopeTest extends TestCase
         $this->assertContains(realpath($kept), $files);
         $this->assertNotContains(realpath($test), $files);
         $this->assertNotContains(realpath($vendored), $files);
+    }
+
+    public function test_vendor_install_leg_siblings_are_pruned_without_excluding_authored_package_source(): void
+    {
+        $base = $this->makeRoot();
+        $package = $base.'/packages/laravel-beam-live';
+        $authored = $this->write($package.'/src/Thing.php');
+        $vendored = $this->write($package.'/vendor/acme/lib/src/Lib.php');
+        $previous = $this->write($package.'/vendor.t23-prev/splicewire/laravel-data-schemas/src/Old.php');
+        $staged = $this->write($package.'/vendor.t23-stage/splicewire/laravel-data-schemas/src/Staged.php');
+
+        @mkdir($base.'/vendor/splicewire', 0777, true);
+        symlink($package, $base.'/vendor/splicewire/laravel-beam-live');
+        $this->app->setBasePath($base);
+
+        $scopeFiles = FacadeConformanceScope::forApp()->files();
+        $configFiles = ConfigKeyScanner::filesIn([$package]);
+
+        // Put traversal assertions first so a reverted predicate fails on behavior, not only its helper.
+        $this->assertContains(realpath($authored), $scopeFiles);
+        $this->assertNotContains(realpath($vendored), $scopeFiles);
+        $this->assertNotContains(realpath($previous), $scopeFiles);
+        $this->assertNotContains(realpath($staged), $scopeFiles);
+        $this->assertContains(realpath($authored), $configFiles);
+        $this->assertNotContains(realpath($previous), $configFiles);
+        $this->assertNotContains(realpath($staged), $configFiles);
+
+        $this->assertTrue(FacadeConformanceScope::isExcludedRelativePath('vendor.t23-prev/'));
+        $this->assertTrue(FacadeConformanceScope::isExcludedRelativePath('vendor.t23-stage/src/Old.php'));
+        $this->assertFalse(FacadeConformanceScope::isExcludedRelativePath('vendor.php'));
+        $this->assertFalse(FacadeConformanceScope::isExcludedRelativePath('nested/vendor.t23-stage/src/Old.php'));
+        $this->assertFalse(FacadeConformanceScope::isExcludedRelativePath('vendorized/src/Thing.php'));
     }
 
     /**

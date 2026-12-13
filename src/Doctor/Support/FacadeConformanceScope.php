@@ -348,6 +348,10 @@ class FacadeConformanceScope implements RecordsRegistrants, Registry
     {
         $relative = str_replace('\\', '/', $relative);
 
+        if (static::isVendorSiblingPath($relative)) {
+            return true;
+        }
+
         foreach (static::EXCLUDED_RELATIVE_FRAGMENTS as $fragment) {
             if (str_starts_with($relative, $fragment) || str_contains($relative, '/'.$fragment)) {
                 return true;
@@ -355,6 +359,14 @@ class FacadeConformanceScope implements RecordsRegistrants, Registry
         }
 
         return false;
+    }
+
+    /** Whether a root-relative path is inside an install-leg sibling such as `vendor.t23-prev/`. */
+    public static function isVendorSiblingPath(string $relative): bool
+    {
+        $relative = str_replace('\\', '/', $relative);
+
+        return preg_match('#^vendor\\.[^/]+/#', $relative) === 1;
     }
 
     /**

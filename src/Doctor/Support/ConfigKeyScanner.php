@@ -3,8 +3,10 @@
 namespace Splicewire\Beam\Doctor\Support;
 
 use FilesystemIterator;
+use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use SplFileInfo;
 use Splicewire\Beam\Doctor\DeadConfigKeyAudit;
 
 /**
@@ -272,8 +274,21 @@ class ConfigKeyScanner
                 continue;
             }
 
+            $directory = new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS);
+            $filter = new RecursiveCallbackFilterIterator(
+                $directory,
+                static function (SplFileInfo $entry) use ($root): bool {
+                    if (! $entry->isDir()) {
+                        return true;
+                    }
+
+                    $relative = ltrim(substr($entry->getPathname(), strlen($root)), '/\\');
+
+                    return ! FacadeConformanceScope::isVendorSiblingPath($relative.'/');
+                },
+            );
             $iterator = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+                $filter,
                 RecursiveIteratorIterator::SELF_FIRST,
             );
 
@@ -303,6 +318,10 @@ class ConfigKeyScanner
     private static function isPruned(string $root, string $path): bool
     {
         $relative = str_replace('\\', '/', ltrim(substr($path, strlen($root)), '/'));
+
+        if (FacadeConformanceScope::isVendorSiblingPath($relative)) {
+            return true;
+        }
 
         foreach (self::PRUNED as $fragment) {
             if (str_starts_with($relative, $fragment.'/') || str_contains($relative, '/'.$fragment.'/')) {
