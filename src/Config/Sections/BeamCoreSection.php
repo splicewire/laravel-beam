@@ -18,6 +18,9 @@ use Splicewire\Beam\Config\ConfigSection;
 #[ConfigRoot(root: 'beam.core', title: 'Core', description: 'The beam substrate: models, tables, response shape, schema store, realms and resource discovery.')]
 class BeamCoreSection extends ConfigSection
 {
+    /**
+     * @param  array<string, array<string, mixed>>  $realm_gates
+     */
     public function __construct(
         #[Title('API root'), Description('The URL root the beam-core package mounts its API under.'), ConfigKey]
         public string $api_root,

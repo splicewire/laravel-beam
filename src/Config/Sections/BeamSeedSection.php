@@ -16,6 +16,9 @@ use Splicewire\Beam\Config\ConfigSection;
 #[ConfigRoot(root: 'beam.seed', title: 'Seeding', description: 'Which seed steps this host runs, as named scenarios.')]
 class BeamSeedSection extends ConfigSection
 {
+    /**
+     * @param  array<string, array<string, mixed>>  $scenarios
+     */
     public function __construct(
         #[Title('Default scenario'), Description('The scenario every seed run uses unless --scenario names another. Unset: the scenario for the environment, then baseline. An unknown name is an error.'), ConfigKey(env: 'BEAM_SEED_SCENARIO')]
         public ?string $scenario,

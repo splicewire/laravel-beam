@@ -12,6 +12,9 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
  */
 class BeamCoreEntitlementsConfig extends Data
 {
+    /**
+     * @param  list<string>  $keys
+     */
     public function __construct(
         #[Title('Extra feature keys'), Description('Feature keys to register beyond those in the app\'s entitlements.'), ConfigKey]
         public array $keys,

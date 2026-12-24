@@ -14,6 +14,10 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
  */
 class BeamCoreIntakeConfig extends Data
 {
+    /**
+     * @param  array<string, string>  $slugs
+     * @param  list<string>  $public_schemas
+     */
     public function __construct(
         #[Title('Enabled'), Description('Mount the public intake endpoint. Off by default.'), ConfigKey]
         public bool $enabled,

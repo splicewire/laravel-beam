@@ -1223,7 +1223,11 @@ class ConfigOverrideStore
         return [$draft, $kept];
     }
 
-    /** Whether one of `$named` (relative pointers) is `$relative` or an ancestor of it. @param list<string> $named */
+    /**
+     * Whether one of `$named` (relative pointers) is `$relative` or an ancestor of it.
+     *
+     * @param  list<string>  $named
+     */
     private static function names(array $named, string $relative): bool
     {
         foreach ($named as $name) {
@@ -1235,7 +1239,11 @@ class ConfigOverrideStore
         return false;
     }
 
-    /** Whether every ancestor of `$relative` (below the value's root) is present in `$value` as an object. @param array<array-key, mixed> $value */
+    /**
+     * Whether every ancestor of `$relative` (below the value's root) is present in `$value` as an object.
+     *
+     * @param  array<array-key, mixed>  $value
+     */
     private static function ancestorsPresent(array $value, string $relative): bool
     {
         $segments = JsonPointer::segments($relative);

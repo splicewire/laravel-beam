@@ -55,7 +55,11 @@ final class BrowserCoverageReport
         return array_values(array_filter($this->items, static fn (array $i): bool => $i['status'] === self::FAILED));
     }
 
-    /** One line per suite for a command/log: `<package>: <status> (<detail>)`. */
+    /**
+     * One line per suite for a command/log: `<package>: <status> (<detail>)`.
+     *
+     * @return list<string>
+     */
     public function lines(): array
     {
         return array_map(

@@ -60,7 +60,11 @@ class ParticleMounter
      */
     protected array $bindingClaims = [];
 
-    /** Active relative path segments, used to scope default names on particle child mounts. */
+    /**
+     * Active relative path segments, used to scope default names on particle child mounts.
+     *
+     * @var list<string>
+     */
     protected array $relativeNameSegments = [];
 
     protected int $relativeMountDepth = 0;

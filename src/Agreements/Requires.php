@@ -180,7 +180,11 @@ final class Requires
         return false;
     }
 
-    /** Refuse a Requirement that can only be met by a member when its input cannot carry one. */
+    /**
+     * Refuse a Requirement that can only be met by a member when its input cannot carry one.
+     *
+     * @param  list<Requires>|null  $requires
+     */
     public static function assertMemberInput(?array $requires, string|false|null $input, string $owner, bool $createsSubject = false): void
     {
         foreach ($requires ?? [] as $requirement) {

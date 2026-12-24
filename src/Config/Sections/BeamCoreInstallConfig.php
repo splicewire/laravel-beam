@@ -13,6 +13,9 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
  */
 class BeamCoreInstallConfig extends Data
 {
+    /**
+     * @param  list<string>  $publish_config
+     */
     public function __construct(
         #[Title('Published configs'), Description('The publish tags whose config file install copies into this host, or * for all. Default: none, so the package files stay in effect.'), ConfigKey, ArrayItems('string')]
         public array $publish_config,

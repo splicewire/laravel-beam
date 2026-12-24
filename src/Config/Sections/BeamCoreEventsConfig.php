@@ -13,6 +13,10 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
  */
 class BeamCoreEventsConfig extends Data
 {
+    /**
+     * @param  list<string>  $classes
+     * @param  list<string>  $discover_paths
+     */
     public function __construct(
         #[Title('Event classes'), Description('Event classes registered in the catalog at boot.'), ConfigKey, ArrayItems('string')]
         public array $classes,

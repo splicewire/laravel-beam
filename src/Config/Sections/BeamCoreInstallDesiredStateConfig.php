@@ -13,6 +13,9 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
  */
 class BeamCoreInstallDesiredStateConfig extends Data
 {
+    /**
+     * @param  list<string>  $docs_paths
+     */
     public function __construct(
         #[Title('Docs paths'), Description('Site paths a guest must be able to open. Empty for a host with no docs.'), ConfigKey, ArrayItems('string')]
         public array $docs_paths,

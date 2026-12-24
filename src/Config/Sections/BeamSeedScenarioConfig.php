@@ -15,6 +15,10 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
  */
 class BeamSeedScenarioConfig extends Data
 {
+    /**
+     * @param  list<string>|Optional|null  $include
+     * @param  list<string>|Optional|null  $exclude
+     */
     public function __construct(
         #[Title('Include'), Description('Step packages or memberships, such as demo, this scenario runs on top of the baseline steps.'), ConfigKey, ArrayItems('string')]
         public array|Optional|null $include,

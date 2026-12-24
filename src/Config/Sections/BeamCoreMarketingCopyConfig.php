@@ -13,6 +13,11 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
  */
 class BeamCoreMarketingCopyConfig extends Data
 {
+    /**
+     * @param  list<string>  $paths
+     * @param  list<string>  $providers
+     * @param  list<string>  $attribute_namespaces
+     */
     public function __construct(
         #[Title('Copy files'), Description('File patterns holding marketing copy.'), ConfigKey, ArrayItems('string')]
         public array $paths,
