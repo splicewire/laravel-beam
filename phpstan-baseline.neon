@@ -67,18 +67,6 @@ parameters:
 			path: src/Agreements/RequirementAdmission.php
 
 		-
-			message: '#^Call to function in_array\(\) with arguments ''both''\|''read''\|''write'', array\{''read'', ''write'', ''both''\} and true will always evaluate to true\.$#'
-			identifier: function.alreadyNarrowedType
-			count: 1
-			path: src/Agreements/Requires.php
-
-		-
-			message: '#^Call to function in_array\(\) with arguments ''organisation''\|''party''\|''subject'', array\{''party'', ''organisation'', ''subject''\} and true will always evaluate to true\.$#'
-			identifier: function.alreadyNarrowedType
-			count: 1
-			path: src/Agreements/Requires.php
-
-		-
 			message: '#^Call to an undefined method Rushing\\Popcorn\\Registries\\Registry\<mixed\>\:\:all\(\)\.$#'
 			identifier: method.notFound
 			count: 1
@@ -487,12 +475,6 @@ parameters:
 			path: src/Collections/CollectionFormSchema.php
 
 		-
-			message: '#^Method Splicewire\\Beam\\Collections\\CollectionInputData\:\:toModelAttributes\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Collections/CollectionInputData.php
-
-		-
 			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:migratePayloadEager\(\)\.$#'
 			identifier: method.notFound
 			count: 1
@@ -589,12 +571,6 @@ parameters:
 			path: src/Concerns/HasMetaAttribute.php
 
 		-
-			message: '#^Parameter \#3 \$inherit of static method Splicewire\\Beam\\Config\\Overrides\\ConfigOverrideEntry\:\:fill\(\) expects list\<string\>, array\<string\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Config/Overrides/ConfigOverrideStore.php
-
-		-
 			message: '#^Call to function is_array\(\) with array\<string, Splicewire\\Beam\\Config\\Overrides\\ConfigOverrideEntry\> will always evaluate to true\.$#'
 			identifier: function.alreadyNarrowedType
 			count: 1
@@ -605,12 +581,6 @@ parameters:
 			identifier: function.alreadyNarrowedType
 			count: 1
 			path: src/Config/Overrides/ConfigTenantOverlay.php
-
-		-
-			message: '#^Argument of an invalid type list\<string\>\|false supplied for foreach, only iterables are supported\.$#'
-			identifier: foreach.nonIterable
-			count: 1
-			path: src/Console/BeamDoctorCommand.php
 
 		-
 			message: '#^Cannot access offset ''router'' on Illuminate\\Contracts\\Foundation\\Application\.$#'
@@ -2287,12 +2257,6 @@ parameters:
 			path: src/Nav/NavSectionRegistry.php
 
 		-
-			message: '#^Call to function in_array\(\) with arguments ''navigate''\|''toast'', array\{''toast'', ''navigate''\} and true will always evaluate to true\.$#'
-			identifier: function.alreadyNarrowedType
-			count: 1
-			path: src/Particle/ActionAffordance.php
-
-		-
 			message: '#^Parameter \#1 \$callback of static method Closure\:\:fromCallable\(\) expects callable\(\)\: mixed, array\{class\-string, string\} given\.$#'
 			identifier: argument.type
 			count: 1
@@ -2917,18 +2881,6 @@ parameters:
 			path: src/Particle/ParticleResource.php
 
 		-
-			message: '#^Parameter \$form of class Schemastud\\Frame\\Registry\\ResourceDefinition constructor expects ''bare''\|''enriched'', string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Particle/ParticleResource.php
-
-		-
-			message: '#^Parameter \$layout of class Schemastud\\Frame\\Registry\\ResourceDefinition constructor expects ''master\-detail''\|''single''\|''subnav''\|null, string\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Particle/ParticleResource.php
-
-		-
 			message: '#^Class Splicewire\\Beam\\Particle\\ParticleResourceRegistry implements generic interface Rushing\\Popcorn\\Registries\\Registry but does not specify its types\: TEntry$#'
 			identifier: missingType.generics
 			count: 1
@@ -2978,12 +2930,6 @@ parameters:
 
 		-
 			message: '#^Parameter \$data of class Schemastud\\Frame\\Registry\\ResourceDefinition constructor expects class\-string, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Particle/Registry/ResourceRegistryBacking.php
-
-		-
-			message: '#^Parameter \$form of class Schemastud\\Frame\\Registry\\ResourceDefinition constructor expects ''bare''\|''enriched'', string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Particle/Registry/ResourceRegistryBacking.php
