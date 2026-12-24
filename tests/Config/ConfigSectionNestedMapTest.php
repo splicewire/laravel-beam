@@ -218,8 +218,8 @@ class ConfigSectionNestedMapTest extends TestCase
             $this->fail('expected a short-name collision to throw');
         } catch (\RuntimeException $e) {
             $message = $e->getMessage();
-            $this->assertStringContainsString(\Splicewire\Beam\Tests\Config\CollideMap\CsCollideShared::class, $message, 'the message names the map-variant class');
-            $this->assertStringContainsString(\Splicewire\Beam\Tests\Config\CollideScalar\CsCollideShared::class, $message, 'the message names the scalar-variant class');
+            $this->assertStringContainsString(CollideMap\CsCollideShared::class, $message, 'the message names the map-variant class');
+            $this->assertStringContainsString(CollideScalar\CsCollideShared::class, $message, 'the message names the scalar-variant class');
             $this->assertStringContainsString('CsCollideShared', $message, 'the message names the shared def key');
         }
     }
@@ -251,7 +251,7 @@ class CsNestedMapSection extends ConfigSection
 class CsNestedMapHolder extends BeamData
 {
     /**
-     * @param  array<string, string>       $required_map
+     * @param  array<string, string>  $required_map
      * @param  array<string, string>|null  $nullable_map
      */
     public function __construct(
@@ -288,7 +288,7 @@ class CsIdentityMapSection extends ConfigSection
 class CsIdentityMapHolder extends BeamData implements SchemaIdentity
 {
     /**
-     * @param  array<string, string>       $id_map
+     * @param  array<string, string>  $id_map
      * @param  array<string, string>|null  $id_nullable_map
      */
     public function __construct(
@@ -318,9 +318,9 @@ class CsCollideSection extends ConfigSection
         #[ConfigKey]
         public bool $enabled,
         #[ConfigKey]
-        public \Splicewire\Beam\Tests\Config\CollideMap\CsCollideShared $mapped,
+        public CollideMap\CsCollideShared $mapped,
         #[ConfigKey]
-        public \Splicewire\Beam\Tests\Config\CollideScalar\CsCollideShared $scalar,
+        public CollideScalar\CsCollideShared $scalar,
     ) {}
 }
 

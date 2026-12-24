@@ -384,9 +384,9 @@ class ConfigSectionTicket13Test extends TestCase
      * A fixture install: each package's tree under a fresh temp dir, with the files it names.
      *
      * @param  list<array{0: string, 1: list<string>, 2?: list<string>, 3?: bool}>  $packages  name, files relative to
-     *         the package (`config/x.php`), requires, isRoot
-     * @return array{0: list<array{name: string, path: string, requires: list<string>, isRoot: bool}>, 1: string}  the
-     *         installed entries, and the temp dir
+     *                                                                                         the package (`config/x.php`), requires, isRoot
+     * @return array{0: list<array{name: string, path: string, requires: list<string>, isRoot: bool}>, 1: string} the
+     *                                                                                                            installed entries, and the temp dir
      */
     private function install(array $packages): array
     {

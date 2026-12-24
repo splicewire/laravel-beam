@@ -348,7 +348,7 @@ class ConfigSectionSchema
      * belongs to, so this refuses loudly instead of guessing — naming both class-strings and the shared def key, and the
      * two ways to separate them (root ruling f045ebb0, cs13 W5 U1).
      *
-     * @param  class-string  $first   the class already resolved to $def
+     * @param  class-string  $first  the class already resolved to $def
      * @param  class-string  $second  the different class that also resolves to $def
      */
     private function shortNameCollision(string $def, string $first, string $second): RuntimeException

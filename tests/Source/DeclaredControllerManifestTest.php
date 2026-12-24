@@ -42,9 +42,13 @@ class DeclaredControllerManifestTest extends TestCase
         foreach (['index' => 'GET', 'store' => 'POST', 'restore' => 'POST', 'show' => 'GET'] as $verb => $method) {
             $name = 'tenant.timeline-projects.versions.'.$verb;
             $entry = $manifest[$name];
-            $this->assertSame('tenant/runtime/timeline-projects/{id}/versions'.match ($verb) { 'restore' => '/{ref}/restore', 'show' => '/{ref}', default => '' }, $entry['path']);
+            $this->assertSame('tenant/runtime/timeline-projects/{id}/versions'.match ($verb) {
+                'restore' => '/{ref}/restore', 'show' => '/{ref}', default => ''
+            }, $entry['path']);
             $this->assertSame([$method], $entry['methods']);
-            $this->assertSame(str_replace('\\', '.', match ($verb) { 'index' => VersionListResponseData::class, 'show' => VersionSnapshotResponseData::class, default => VersionResponseData::class }), $entry['returns']);
+            $this->assertSame(str_replace('\\', '.', match ($verb) {
+                'index' => VersionListResponseData::class, 'show' => VersionSnapshotResponseData::class, default => VersionResponseData::class
+            }), $entry['returns']);
             $this->assertTrue($entry['returnsBody']);
             $this->assertFalse($entry['returnsMany'] ?? false, 'The list is inside the HTTP body, not a list of response bodies.');
             $route = Route::getRoutes()->getByName($name);

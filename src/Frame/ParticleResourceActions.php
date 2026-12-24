@@ -163,8 +163,6 @@ class ParticleResourceActions
 
     /**
      * Where the op renders, from its subject's coordinates; null when frame has no placement for it.
-     *
-     * @return ResourceActionScope|null
      */
     public function scope(ParticleOperation $operation): ?ResourceActionScope
     {

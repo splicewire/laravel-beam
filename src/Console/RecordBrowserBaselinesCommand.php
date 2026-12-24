@@ -184,7 +184,7 @@ class RecordBrowserBaselinesCommand extends Command
      *   - a `--for` package that declares no flow in this host's catalog refuses: a mistyped or
      *     not-installed package would otherwise silently promote nothing and look like success.
      *
-     * @return array{0: string, 1: string, 2: ?list<string>}|int  [baselineDir, gitRoot, allowedKeys] or an exit code
+     * @return array{0: string, 1: string, 2: ?list<string>}|int [baselineDir, gitRoot, allowedKeys] or an exit code
      */
     private function resolveTarget(FlowCatalog $catalog): array|int
     {

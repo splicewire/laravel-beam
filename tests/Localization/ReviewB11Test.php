@@ -87,6 +87,6 @@ it('review fingerprints every base path the FileLoader can read', function () {
     $resolver = app(ClientCatalogResolver::class);
     expect($resolver->resolve('es', null)->messages['messages.profile_updated']->text)->toBe('Perfil uno');
     $fp = LangFingerprint::translations();
-    file_put_contents($extra.'/es/messages.php',"<?php return ['profile_updated'=>'Perfil dos'];");
+    file_put_contents($extra.'/es/messages.php', "<?php return ['profile_updated'=>'Perfil dos'];");
     expect(LangFingerprint::translations())->not->toBe($fp);
 });

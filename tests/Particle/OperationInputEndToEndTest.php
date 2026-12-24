@@ -16,12 +16,12 @@ use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\LaravelData\Data;
 use Splicewire\Beam\Facades\Particle;
+use Splicewire\Beam\Particle\Emitter;
 use Splicewire\Beam\Particle\OperationCall;
 use Splicewire\Beam\Particle\OperationContext;
 use Splicewire\Beam\Particle\OperationKind;
 use Splicewire\Beam\Particle\ParticleOperation;
 use Splicewire\Beam\Particle\ParticleOperationRegistry;
-use Splicewire\Beam\Particle\Emitter;
 use Splicewire\Beam\Tests\TestCase;
 
 /**

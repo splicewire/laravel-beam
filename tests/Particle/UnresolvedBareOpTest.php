@@ -60,7 +60,7 @@ class UnresolvedBareOpTest extends TestCase
         $this->assertNull(Route::getRoutes()->getByName('plans.Acme\\Ops\\ChoosePlan'));
     }
 
-    public function test_a_bare_op_name_that_IS_registered_still_mounts(): void
+    public function test_a_bare_op_name_that_i_s_registered_still_mounts(): void
     {
         $this->app->make(ParticleOperationRegistry::class)->register(new ParticleOperation(
             resource: 'calculators',

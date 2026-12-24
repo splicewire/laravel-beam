@@ -599,8 +599,7 @@ class RequiresSlotTest extends TestCase
         bool $mount = true,
         string|false|null $input = false,
         ResolvesOperationSubject|string|null $subject = null,
-    ): ParticleOperation
-    {
+    ): ParticleOperation {
         $operation = new ParticleOperation(
             resource: 'requires-rows',
             name: $name,

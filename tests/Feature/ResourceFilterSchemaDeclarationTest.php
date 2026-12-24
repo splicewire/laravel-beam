@@ -46,7 +46,7 @@ class ResourceFilterSchemaDeclarationTest extends TestCase
     {
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: $key,
-            backing: SchemaDeclarationSubject::class, data: EmptySchemaDeclarationData::class, 
+            backing: SchemaDeclarationSubject::class, data: EmptySchemaDeclarationData::class,
         ));
     }
 
@@ -63,7 +63,7 @@ class ResourceFilterSchemaDeclarationTest extends TestCase
     {
         app(ParticleResourceRegistry::class)->register(new ParticleResource(
             key: 'attributed-papers', backing: SchemaDeclarationSubject::class,
-            data: AttributedPaperFilters::class, 
+            data: AttributedPaperFilters::class,
         ));
 
         $this->getJson('frame/resources/attributed-papers/filters/schema')->assertOk()

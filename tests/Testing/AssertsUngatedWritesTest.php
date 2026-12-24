@@ -4,8 +4,8 @@ namespace Splicewire\Beam\Tests\Testing;
 
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\AssertionFailedError;
-use Splicewire\Beam\Testing\AssertsUngatedWrites;
 use Splicewire\Beam\Http\UngatedWrites;
+use Splicewire\Beam\Testing\AssertsUngatedWrites;
 use Splicewire\Beam\Tests\Doctor\UngatedWriteFixtureController;
 use Splicewire\Beam\Tests\TestCase;
 

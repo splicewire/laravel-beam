@@ -4,8 +4,8 @@ namespace Splicewire\Beam\Tests\Particle;
 
 use Illuminate\Pagination\CursorPaginator;
 use InvalidArgumentException;
-use Schemastud\Frame\Registry\ResourceDefinition;
 use Schemastud\Frame\Registry\FormMode;
+use Schemastud\Frame\Registry\ResourceDefinition;
 use Splicewire\Beam\Authorization\ResourceReadPolicy;
 use Splicewire\Beam\Particle\Attributes\ParticleResource;
 use Splicewire\Beam\Particle\Backing\StreamsRecords;

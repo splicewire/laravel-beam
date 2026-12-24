@@ -737,6 +737,7 @@ class ParticleResourceRegistry implements Filled, Gated, Laddered, RecordsRegist
      * Share the realm's declaration projection only during this manifest build.
      *
      * @template T
+     *
      * @param  \Closure(): T  $build
      * @return T
      */

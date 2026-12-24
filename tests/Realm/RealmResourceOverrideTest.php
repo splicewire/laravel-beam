@@ -2,8 +2,8 @@
 
 namespace Splicewire\Beam\Tests\Realm;
 
-use Schemastud\Frame\Registry\ResourceDefinition;
 use Schemastud\Frame\Registry\FormMode;
+use Schemastud\Frame\Registry\ResourceDefinition;
 use Schemastud\Frame\Registry\ResourceLayout;
 use Splicewire\Beam\Particle\ParticleResource as ParticleResourceRuntime;
 use Splicewire\Beam\Particle\ParticleResourceRegistry;

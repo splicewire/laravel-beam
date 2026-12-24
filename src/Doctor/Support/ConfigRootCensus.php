@@ -81,9 +81,9 @@ class ConfigRootCensus
 
     /**
      * @param  list<array{name: string, path: ?string, requires?: list<string>, isRoot?: bool}>|null  $installed  null
-     *         reads the production install ({@see self::readInstalled()}); a test passes fixture entries.
+     *                                                                                                            reads the production install ({@see self::readInstalled()}); a test passes fixture entries.
      * @param  string|null  $installedFile  the `installed.json` the production read parses; null resolves the running
-     *         install's. A test passes a fixture file to drive the production read's refusals.
+     *                                      install's. A test passes a fixture file to drive the production read's refusals.
      */
     public function __construct(
         private ConfigSectionRegistry $registry,

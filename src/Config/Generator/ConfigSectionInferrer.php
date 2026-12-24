@@ -443,7 +443,7 @@ class ConfigSectionInferrer
      *
      * @param  list<string>  $path  the enclosing record's path, for the pointer in an error
      * @param  array<array-key, mixed>  $siblings  the record's keys, to catch a mapped-name collision
-     * @return array{0: string, 1: ?string}  [property name, wire name or null]
+     * @return array{0: string, 1: ?string} [property name, wire name or null]
      */
     private function mapName(string $key, array $path, array $siblings): array
     {

@@ -87,7 +87,7 @@ final class ConfigSectionDeclarations
      * @param  list<string>  $segments  sample segments for the walk (a map entry `entry`, a list index `0`)
      * @param  list<string>  $shown  the same path as shown (`*`, `#`)
      * @param  array<string, true>  $path  classes on the current path, each with the context it was entered in (a
-     *                                       self-referential type ends there)
+     *                                     self-referential type ends there)
      * @param  list<array{kind: string, pointer: string, message: string}>  $findings
      * @param  array<string, string>  $opened  each pointer whose ceiling is above host, with that ceiling
      */

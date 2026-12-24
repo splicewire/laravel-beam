@@ -525,7 +525,7 @@ class FlowDoctorAudit implements DoctorAudit
             $root = $attributes[0]->newInstance()->root;
 
             return is_string($root) ? $root : '';
-        } catch (\Throwable) {
+        } catch (Throwable) {
             return '';
         }
     }

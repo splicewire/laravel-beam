@@ -34,7 +34,7 @@ final class NavGroupMatch
     {
         $body = str_ends_with($match, '*') ? substr($match, 0, -1) : $match;
 
-        return trim($body, " /") !== '' && ! str_contains($body, '*');
+        return trim($body, ' /') !== '' && ! str_contains($body, '*');
     }
 
     /** `$match` resolved against a realm's `routeBase` (`/`, `/operator`, …). */

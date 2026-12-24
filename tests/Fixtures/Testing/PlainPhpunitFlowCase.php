@@ -13,7 +13,7 @@ final class PlainPhpunitFlowCase extends TestCase
 {
     use RefreshDatabase;
 
-    public function testRecordsAFlow(): void
+    public function test_records_a_flow(): void
     {
         $this->addToAssertionCount(1);
     }

@@ -7,9 +7,9 @@ use Rushing\Doctor\DoctorAudit;
 use Rushing\Doctor\Finding;
 use Splicewire\Beam\Entitlements\EntitlementKeyUniverse;
 use Splicewire\Beam\Ia\RealmProfiles;
-use Splicewire\Beam\Realm\RealmRegistry;
 use Splicewire\Beam\Particle\ParticleOperation;
 use Splicewire\Beam\Particle\ParticleOperationRegistry;
+use Splicewire\Beam\Realm\RealmRegistry;
 
 /**
  * An `entitlement:{key}` this host references but no source declares (tutorial-dx 04). Exec ADR-0001 stands: an undefined
@@ -60,7 +60,7 @@ class UndefinedEntitlementKeyAudit implements DoctorAudit
         ksort($undefined);
 
         return [Finding::warn(self::CHECK, sprintf(
-            "%d of %d referenced entitlement keys are known to no source, so their `entitlement:{key}` ability is never "
+            '%d of %d referenced entitlement keys are known to no source, so their `entitlement:{key}` ability is never '
             ."defined and Exec ADR-0001 denies them to everyone, silently:\n%s\n\nDeclare each where its plan or grant "
             .'lives: `app.entitlements`, `beam.core.entitlements.keys`, a beam-accounts bundle or grant source. Or correct '
             .'the reference. %s',

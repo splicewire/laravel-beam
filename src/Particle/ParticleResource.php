@@ -14,12 +14,12 @@ use Rushing\Popcorn\Registries\RegistryKey;
 use Schemastud\Frame\Contracts\FrameResourceHandler;
 use Schemastud\Frame\Contracts\ResourceFilterProvider;
 use Schemastud\Frame\Contracts\ResourceSummaryProvider;
-use Schemastud\Frame\Registry\NavMetadata;
 use Schemastud\Frame\Registry\FormMode;
-use Schemastud\Frame\Registry\ResourceCreateAffordance;
-use Schemastud\Frame\Registry\ResourceLayout;
+use Schemastud\Frame\Registry\NavMetadata;
 use Schemastud\Frame\Registry\ResourceActionDefinition;
+use Schemastud\Frame\Registry\ResourceCreateAffordance;
 use Schemastud\Frame\Registry\ResourceDefinition;
+use Schemastud\Frame\Registry\ResourceLayout;
 use Spatie\LaravelData\Data;
 use Splicewire\Beam\Agreements\RequirementDeclarations;
 use Splicewire\Beam\Agreements\Requires;
@@ -235,14 +235,14 @@ class ParticleResource implements HasRegistryKey
      *                                 handler travels with the resource and a host that installs the package gets
      *                                 the right one without wiring.
      * @param  ResourceCreateAffordance  $createAffordance  WHERE this resource's create affordance lives — a PRESENTATION
-     *                                            slot, projected verbatim onto frame's
-     *                                            {@see ResourceDefinition::$createAffordance}. `'frame'` (the
-     *                                            default, and today's behaviour for every existing declaration)
-     *                                            means frame's own list Toolbar emits the "New …" button;
-     *                                            `'host'` means the host's page chrome owns the affordance — a
-     *                                            title-row button, a chooser dialog, a bespoke create sheet — so
-     *                                            frame emits none and the host stops spelling that by hand as
-     *                                            `Toolbar: () => null`.
+     *                                                      slot, projected verbatim onto frame's
+     *                                                      {@see ResourceDefinition::$createAffordance}. `'frame'` (the
+     *                                                      default, and today's behaviour for every existing declaration)
+     *                                                      means frame's own list Toolbar emits the "New …" button;
+     *                                                      `'host'` means the host's page chrome owns the affordance — a
+     *                                                      title-row button, a chooser dialog, a bespoke create sheet — so
+     *                                                      frame emits none and the host stops spelling that by hand as
+     *                                                      `Toolbar: () => null`.
      *
      *                                 ⚠️ **Independent of {@see $readOnly}, and the independence is the whole
      *                                 point.** `creatable` answers *may this be created at all*; this answers

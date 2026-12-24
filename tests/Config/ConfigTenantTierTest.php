@@ -5,9 +5,6 @@ namespace Splicewire\Beam\Tests\Config;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
-use Splicewire\Beam\Enums\ConfigOverrideOp;
-use Splicewire\Beam\Config\Overrides\ConfigOverrideEntry;
-use Splicewire\Beam\Config\Events\TenantConfigLayerLaid;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -17,10 +14,13 @@ use Schemastud\Frame\FrameServiceProvider;
 use Splicewire\Beam\Config\ConfigSectionAccess;
 use Splicewire\Beam\Config\ConfigSectionReader;
 use Splicewire\Beam\Config\ConfigSectionRegistry;
+use Splicewire\Beam\Config\Events\TenantConfigLayerLaid;
 use Splicewire\Beam\Config\Overrides\ConfigOverlay;
+use Splicewire\Beam\Config\Overrides\ConfigOverrideEntry;
 use Splicewire\Beam\Config\Overrides\ConfigOverrideLock;
 use Splicewire\Beam\Config\Overrides\ConfigOverrideStore;
 use Splicewire\Beam\Config\Overrides\ConfigTenantOverlay;
+use Splicewire\Beam\Enums\ConfigOverrideOp;
 use Splicewire\Beam\Enums\ConfigTier;
 use Splicewire\Beam\Facades\Beam;
 use Splicewire\Beam\Facades\Particle;
@@ -34,9 +34,9 @@ use Splicewire\Beam\Realm\Contracts\TenancyContext;
 use Splicewire\Beam\Tests\Fixtures\Config\ConfigOperatorActor;
 use Splicewire\Beam\Tests\Fixtures\Config\EnterFakeTenant;
 use Splicewire\Beam\Tests\Fixtures\Config\FakeTenancyContext;
-use Splicewire\Beam\Tests\Fixtures\Config\TenantCatalogSection;
 use Splicewire\Beam\Tests\Fixtures\Config\NestChildSection;
 use Splicewire\Beam\Tests\Fixtures\Config\NestParentSection;
+use Splicewire\Beam\Tests\Fixtures\Config\TenantCatalogSection;
 use Splicewire\Beam\Tests\Fixtures\Config\TenantPanelsSection;
 use Splicewire\Beam\Tests\Fixtures\Config\TenantPanelsThemeClosedSection;
 use Splicewire\Beam\Tests\Fixtures\Config\UnreadableTenantStore;
@@ -695,9 +695,9 @@ class ConfigTenantTierTest extends TestCase
     public function test_a_child_lock_keeps_an_empty_map_parent_as_a_map_plus_the_locked_key(): void
     {
         $registered = app(ConfigSectionRegistry::class)->get('tpanels');
-        $locks = ['/extras/k' => new \Splicewire\Beam\Config\Overrides\ConfigOverrideLock(['section' => 'tpanels', 'pointer' => '/extras/k', 'reason' => 'x'])];
+        $locks = ['/extras/k' => new ConfigOverrideLock(['section' => 'tpanels', 'pointer' => '/extras/k', 'reason' => 'x'])];
         $central = config('tpanels');
-        $entry = new \Splicewire\Beam\Config\Overrides\ConfigOverrideEntry('/extras', \Splicewire\Beam\Enums\ConfigOverrideOp::Set, [], false, 'r1', 1, null);
+        $entry = new ConfigOverrideEntry('/extras', ConfigOverrideOp::Set, [], false, 'r1', 1, null);
 
         $kept = ConfigTenantOverlay::restrict($registered, ['/extras' => $entry], $locks, $central)['/extras'];
 
@@ -716,15 +716,15 @@ class ConfigTenantTierTest extends TestCase
     public function test_the_walk_drops_a_scalar_parent_and_cuts_a_nested_non_object_whole(): void
     {
         $registered = app(ConfigSectionRegistry::class)->get('tpanels');
-        $locks = ['/extras/k' => new \Splicewire\Beam\Config\Overrides\ConfigOverrideLock(['section' => 'tpanels', 'pointer' => '/extras/k', 'reason' => 'x'])];
-        $entry = fn (string $pointer, mixed $value) => new \Splicewire\Beam\Config\Overrides\ConfigOverrideEntry($pointer, \Splicewire\Beam\Enums\ConfigOverrideOp::Set, $value, false, 'r1', 1, null);
+        $locks = ['/extras/k' => new ConfigOverrideLock(['section' => 'tpanels', 'pointer' => '/extras/k', 'reason' => 'x'])];
+        $entry = fn (string $pointer, mixed $value) => new ConfigOverrideEntry($pointer, ConfigOverrideOp::Set, $value, false, 'r1', 1, null);
         $central = config('tpanels');
 
         // A scalar parent cannot be kept in part: dropped.
         $this->assertSame([], ConfigTenantOverlay::restrict($registered, ['/extras' => $entry('/extras', 'flat')], $locks, $central));
 
         // A nested null on the way to a deeper lock is cut whole at that node, and inherits whole from central.
-        $deep = ['/routes/c/x' => new \Splicewire\Beam\Config\Overrides\ConfigOverrideLock(['section' => 'tpanels', 'pointer' => '/routes/c/x', 'reason' => 'x'])];
+        $deep = ['/routes/c/x' => new ConfigOverrideLock(['section' => 'tpanels', 'pointer' => '/routes/c/x', 'reason' => 'x'])];
         $kept = ConfigTenantOverlay::restrict($registered, ['/routes' => $entry('/routes', ['a' => 'A2', 'c' => null])], $deep, $central);
         $this->assertSame(['a' => 'A2'], $kept['/routes']->value);
         $this->assertSame(['/c'], $kept['/routes']->inherit);
@@ -738,7 +738,7 @@ class ConfigTenantTierTest extends TestCase
     {
         // A published tenant entry holding a host-only child: what a package narrowing a ceiling after the publish leaves.
         $registered = app(ConfigSectionRegistry::class)->get('tpanels');
-        $entry = new \Splicewire\Beam\Config\Overrides\ConfigOverrideEntry('/group', \Splicewire\Beam\Enums\ConfigOverrideOp::Set, ['review' => true, 'deploy' => 'tenant-driver'], false, 'r1', 1, null);
+        $entry = new ConfigOverrideEntry('/group', ConfigOverrideOp::Set, ['review' => true, 'deploy' => 'tenant-driver'], false, 'r1', 1, null);
 
         $kept = ConfigTenantOverlay::restrict($registered, ['/group' => $entry], []);
 
@@ -1060,7 +1060,7 @@ class ConfigTenantTierTest extends TestCase
 
             // 1. The write side and the runtime cut draw one boundary.
             $stored = $this->storedEntry($pointer, $root);
-            $kept = ConfigTenantOverlay::restrict($registered, [$pointer => new \Splicewire\Beam\Config\Overrides\ConfigOverrideEntry($pointer, \Splicewire\Beam\Enums\ConfigOverrideOp::Set, $raw, false, 'r', 1, null)], $locks, $tree->central);
+            $kept = ConfigTenantOverlay::restrict($registered, [$pointer => new ConfigOverrideEntry($pointer, ConfigOverrideOp::Set, $raw, false, 'r', 1, null)], $locks, $tree->central);
             $this->assertArrayHasKey($pointer, $kept, "{$at}: restrict drops an entry the write accepted");
             $this->assertEqualsCanonicalizing($stored['inherit'] ?? [], $kept[$pointer]->inherit, "{$at}: normalize's inherit set == restrict's cut set");
             $this->assertEquals($stored['value'], $kept[$pointer]->value, "{$at}: normalize's stored value == restrict's kept value");

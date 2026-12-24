@@ -152,8 +152,7 @@ class BeamSchemaRegistryTest extends TestCase
         $registry->register($schema);
         $registry->register($schema); // An idempotent re-publish must not schedule a second drain.
 
-        Event::assertDispatched(CollectionSchemaRegistered::class, fn ($event) =>
-            $event->stem === self::STEM.'/collections/articles'
+        Event::assertDispatched(CollectionSchemaRegistered::class, fn ($event) => $event->stem === self::STEM.'/collections/articles'
         );
         $registry->register($this->schema(self::STEM.'/ordinary/1', 'ordinary'));
         Event::assertDispatchedTimes(CollectionSchemaRegistered::class, 1);
