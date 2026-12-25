@@ -1093,18 +1093,6 @@ parameters:
 			path: src/Discovery/ResourceDiscoveryAutoMounter.php
 
 		-
-			message: '#^Argument of an invalid type Illuminate\\Routing\\RouteCollectionInterface supplied for foreach, only iterables are supported\.$#'
-			identifier: foreach.nonIterable
-			count: 1
-			path: src/Discovery/ResourceMountMap.php
-
-		-
-			message: '#^Parameter \#1 \$array \(list\<mixed\>\) of array_values is already a list, call has no effect\.$#'
-			identifier: arrayValues.list
-			count: 1
-			path: src/Discovery/ResourceMountMap.php
-
-		-
 			message: '#^Class Splicewire\\Beam\\Doctor\\BeamDoctorManifest implements generic interface Rushing\\Popcorn\\Registries\\Registry but does not specify its types\: TEntry$#'
 			identifier: missingType.generics
 			count: 1
