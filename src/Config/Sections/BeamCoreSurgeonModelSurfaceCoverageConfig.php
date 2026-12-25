@@ -13,7 +13,7 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
 class BeamCoreSurgeonModelSurfaceCoverageConfig extends Data
 {
     /**
-     * @param  list<class-string>  $exclude_models
+     * @phpstan-param  list<class-string>  $exclude_models
      */
     public function __construct(
         #[Title('Excluded models'), Description('Model classes that deliberately have no resource, such as pivots. The audit stops listing them.'), ConfigKey]

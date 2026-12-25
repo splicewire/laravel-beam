@@ -14,9 +14,9 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
 class BeamCoreTailwindConfig extends Data
 {
     /**
-     * @param  list<string>  $css_roots
-     * @param  list<string>  $vite_configs
-     * @param  list<string>  $plugin_markers
+     * @phpstan-param  list<string>  $css_roots
+     * @phpstan-param  list<string>  $vite_configs
+     * @phpstan-param  list<string>  $plugin_markers
      */
     public function __construct(
         #[Title('CSS roots'), Description('Directories searched for Tailwind entry stylesheets.'), ConfigKey, ArrayItems('string')]

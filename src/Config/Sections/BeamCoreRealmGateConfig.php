@@ -19,7 +19,7 @@ use Splicewire\Beam\Config\Attributes\ConfigOpaque;
 class BeamCoreRealmGateConfig extends Data
 {
     /**
-     * @param  array<array-key, mixed>|Optional|null  $upsell
+     * @phpstan-param  array<array-key, mixed>|Optional|null  $upsell
      */
     public function __construct(
         #[Title('Entitlement'), Description('The entitlement a principal needs to enter the realm.'), ConfigKey]

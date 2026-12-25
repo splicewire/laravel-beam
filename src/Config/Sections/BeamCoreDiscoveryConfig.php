@@ -14,7 +14,7 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
 class BeamCoreDiscoveryConfig extends Data
 {
     /**
-     * @param  array<string, string>  $probes
+     * @phpstan-param  array<string, string>  $probes
      */
     public function __construct(
         #[Title('Enabled'), Description('Mount a discovery listing on each resource mount.'), ConfigKey]

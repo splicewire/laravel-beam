@@ -19,7 +19,7 @@ use Splicewire\Beam\Config\ConfigSection;
 class BeamCoreSection extends ConfigSection
 {
     /**
-     * @param  array<string, array<string, mixed>>  $realm_gates
+     * @phpstan-param  array<string, array<string, mixed>>  $realm_gates
      */
     public function __construct(
         #[Title('API root'), Description('The URL root the beam-core package mounts its API under.'), ConfigKey]

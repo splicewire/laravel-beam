@@ -14,7 +14,7 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
 class BeamCoreSchemaConfig extends Data
 {
     /**
-     * @param  list<string>  $sources
+     * @phpstan-param  list<string>  $sources
      */
     public function __construct(
         #[Title('Read order'), Description('The stores schemas are read from, first match wins: fleet, db, file.'), ConfigKey, ArrayItems('string')]

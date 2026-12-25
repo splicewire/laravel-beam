@@ -14,8 +14,8 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
 class BeamCoreParticleConfig extends Data
 {
     /**
-     * @param  list<string>  $classes
-     * @param  list<string>  $discover_paths
+     * @phpstan-param  list<string>  $classes
+     * @phpstan-param  list<string>  $discover_paths
      */
     public function __construct(
         #[Title('Classes'), Description('Resource and operation classes registered at boot.'), ConfigKey, ArrayItems('string')]

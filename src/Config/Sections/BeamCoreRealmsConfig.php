@@ -18,7 +18,7 @@ use Splicewire\Beam\Config\Attributes\ConfigKey;
 class BeamCoreRealmsConfig extends Data
 {
     /**
-     * @param  list<string>  $classes
+     * @phpstan-param  list<string>  $classes
      */
     public function __construct(
         #[Title('Realm classes'), Description('Realm marker classes registered at boot. A class can add a realm or replace a built-in one.'), ConfigKey, ArrayItems('string')]

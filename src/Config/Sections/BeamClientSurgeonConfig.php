@@ -16,7 +16,7 @@ class BeamClientSurgeonConfig extends Data
 {
     /**
      * @param  list<string>  $sdk_package_mounts
-     * @param  array<string, string>  $spec_exclusions
+     * @phpstan-param  array<string, string>  $spec_exclusions
      */
     public function __construct(
         #[Title('Hook migration audit'), Description('The audit that finds hand-written query wrappers a generated hook already covers.'), ConfigKey]
