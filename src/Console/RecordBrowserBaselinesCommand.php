@@ -35,7 +35,7 @@ use Splicewire\Beam\Testing\FlowOutcome;
  * writing a baseline requires BOTH
  *   (A) the determinism signature — {Darwin, arm64} + the lock-pinned Chromium — so a baseline is only
  *       ever written where captures are byte-deterministic; AND
- *   (B) the single-host DESIGNATION — the operator-set `BEAM_SCREENSHOT_RECORD_HOST` marker, present on
+ *   (B) the single-host DESIGNATION — the operator-set `BEAM_CORE_SCREENSHOT_RECORD_HOST` marker, present on
  *       exactly one canonical host (tots). (A) alone is necessary-not-sufficient: the fleet runs several
  *       arch-identical Macs with the same pinned Chromium, and two of them both writing would corrupt the
  *       byte-exact baselines. A host that fails EITHER gate does not write: it reports the drift it sees
@@ -56,7 +56,7 @@ use Splicewire\Beam\Testing\FlowOutcome;
 class RecordBrowserBaselinesCommand extends Command
 {
     /** The operator-set marker naming the one canonical record host (tots). Provisioned per the 19 runbook. */
-    private const RECORD_HOST_MARKER = 'BEAM_SCREENSHOT_RECORD_HOST';
+    private const RECORD_HOST_MARKER = 'BEAM_CORE_SCREENSHOT_RECORD_HOST';
 
     /**
      * How far before the manifest's last write a capture may still count as "this run" (seconds). A Browser
@@ -951,7 +951,7 @@ class RecordBrowserBaselinesCommand extends Command
     /** (B) The operator-set single-host designation marker is present and truthy (set on tots only). */
     private function designated(): bool
     {
-        return filter_var(env(self::RECORD_HOST_MARKER), FILTER_VALIDATE_BOOLEAN);
+        return config('beam.core.screenshot_record_host') === true;
     }
 
     /** Which gate leg failed, for the off-host message (never a silent refusal). */

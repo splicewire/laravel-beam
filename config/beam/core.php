@@ -515,6 +515,14 @@ return [
         'max_nodes' => (int) env('BEAM_CORE_GRAPH_MAX_NODES', 1000),
     ],
 
+    /*
+    | The single-host designation of `splicewire:beam:browser:record` (browser-journeys 35): true on the one
+    | canonical record host, where the operator sets the variable, and false everywhere else. A host where it
+    | is false never writes a screenshot baseline; it reports the drift it sees. It is read here, when config
+    | loads, so a cached config is rebuilt after the variable changes.
+    */
+    'screenshot_record_host' => filter_var(env('BEAM_CORE_SCREENSHOT_RECORD_HOST'), FILTER_VALIDATE_BOOLEAN),
+
     // 'media'         => [ ... ]   // (ticket 08)
     // 'hooks'         => [ ... ]   // (webhook / sitemap / doctor registries)
 

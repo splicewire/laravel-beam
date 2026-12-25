@@ -32,7 +32,7 @@ use Splicewire\Beam\Tests\TestCase;
  */
 class RecordBrowserBaselinesCommandTest extends TestCase
 {
-    private const MARKER = 'BEAM_SCREENSHOT_RECORD_HOST';
+    private const MARKER = 'BEAM_CORE_SCREENSHOT_RECORD_HOST';
 
     /** A synthetic Chromium revision that will not collide with any real ms-playwright cache dir. */
     private const REV = '7777777';
@@ -876,6 +876,8 @@ class RecordBrowserBaselinesCommandTest extends TestCase
             unset($_SERVER[self::MARKER], $_ENV[self::MARKER]);
             putenv(self::MARKER);
         }
+
+        config()->set('beam.core.screenshot_record_host', $on);
     }
 
     /** @param  list<string>  $flows  flow keys (role null) the manifest records as ENTERED. */

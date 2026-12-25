@@ -68,5 +68,7 @@ class BeamCoreSection extends ConfigSection
         public BeamCoreInstallConfig $install,
         #[Title('Graph limits'), Description('The limits on graph read operations. A request beyond a limit is refused, not trimmed.'), ConfigKey]
         public BeamCoreGraphConfig $graph,
+        #[Title('Screenshot record host'), Description('Whether this host is the one designated to write browser screenshot baselines. Every other host only reports the drift it sees.'), ConfigKey(env: 'BEAM_CORE_SCREENSHOT_RECORD_HOST')]
+        public bool $screenshot_record_host,
     ) {}
 }
