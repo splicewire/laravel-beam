@@ -132,9 +132,12 @@ class RecordBrowserBaselinesCommand extends Command
         $registrantSkipped = [];
         $captures = $this->gatherCaptures($captureDir, $catalog, $manifest, $allowedKeys, $registrantSkipped);
 
+        $forOption = $this->option('for');
+        $declaredBy = is_string($forOption) ? $forOption : '';
+
         if ($registrantSkipped !== []) {
             $this->components->info(
-                count($registrantSkipped).' capture(s) skipped (not declared by '.$this->option('for').', not written): '
+                count($registrantSkipped).' capture(s) skipped (not declared by '.$declaredBy.', not written): '
                 .implode(', ', $registrantSkipped)
             );
         }
@@ -144,7 +147,7 @@ class RecordBrowserBaselinesCommand extends Command
 
             if ($allowedKeys !== null && $registrantSkipped !== []) {
                 $this->components->warn(
-                    'No promotable captures declared by '.$this->option('for').' in this run — nothing to record for that package.'
+                    'No promotable captures declared by '.$declaredBy.' in this run — nothing to record for that package.'
                 );
 
                 return self::SUCCESS;
@@ -991,7 +994,7 @@ class RecordBrowserBaselinesCommand extends Command
 
             $root = $attributes[0]->newInstance()->root;
 
-            return is_string($root) ? $root : '';
+            return $root;
         } catch (\Throwable) {
             return '';
         }

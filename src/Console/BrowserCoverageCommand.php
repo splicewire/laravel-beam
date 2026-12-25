@@ -26,7 +26,8 @@ class BrowserCoverageCommand extends Command
 
     public function handle(): int
     {
-        $junit = (string) $this->argument('junit');
+        $junit = $this->argument('junit');
+        $junit = is_string($junit) ? $junit : '';
 
         $only = array_values(array_filter(
             (array) $this->option('only'),

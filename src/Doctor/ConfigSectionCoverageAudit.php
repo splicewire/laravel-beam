@@ -214,7 +214,7 @@ class ConfigSectionCoverageAudit implements DoctorAudit
     /**
      * The family that makes a census entry exempt: the owner's, or else the shipping package's.
      *
-     * @param  array{family: string, shippedFamily?: ?string}  $entry
+     * @param  array{family: string, shippedFamily: ?string}  $entry
      */
     private function exemptFamily(array $entry): string
     {

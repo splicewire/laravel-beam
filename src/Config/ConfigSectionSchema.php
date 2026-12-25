@@ -138,7 +138,7 @@ class ConfigSectionSchema
             // defaulted one. A Config area must not demand a key the package leaves nullable or defaulted, so its wire
             // name is pruned from `required`. Nullability is read off the type; the default is asked of Spatie, since
             // raw reflection answers `false` for a promoted parameter's default (the common case).
-            if (($property->getType()?->allowsNull() ?? false) || ($spatie?->hasDefaultValue ?? false)) {
+            if (($property->getType()?->allowsNull() ?? false) || ($spatie->hasDefaultValue ?? false)) {
                 $required = array_values(array_filter($required, static fn (string $required): bool => $required !== $name));
             }
 

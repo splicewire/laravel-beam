@@ -1253,7 +1253,7 @@ class ConfigOverrideStore
         foreach ($segments as $segment) {
             // An object ancestor (a list ancestor is ruled out by the DECLARATION before this: listPath()). A map keyed
             // "0", "1", … decodes to a PHP list, so the value's shape alone cannot tell them apart.
-            if (! is_array($cursor) || ! array_key_exists($segment, $cursor) || ! is_array($cursor[$segment])) {
+            if (! array_key_exists($segment, $cursor) || ! is_array($cursor[$segment])) {
                 return false;
             }
 
@@ -1451,6 +1451,23 @@ class ConfigOverrideStore
             return;
         }
 
+        throw ConfigOverrideRefusal::declared($this->declaredRefusals($section, $refusals, $schema));
+    }
+
+    /**
+     * What a section's `checkOverride()` returned, checked item by item: each a {@see ConfigSectionRefusal} naming a
+     * pointer the section declares, or a {@see LogicException}. The section is a host's or a package's class, so what
+     * it returns is held to its contract here, not trusted from its docblock.
+     *
+     * @param  class-string  $section
+     * @param  non-empty-array<array-key, mixed>  $refusals
+     * @param  array<string, mixed>  $schema
+     * @return non-empty-list<ConfigSectionRefusal>
+     */
+    private function declaredRefusals(string $section, array $refusals, array $schema): array
+    {
+        $checked = [];
+
         foreach ($refusals as $refusal) {
             if (! $refusal instanceof ConfigSectionRefusal) {
                 throw new LogicException(sprintf('[%s]::checkOverride() returned %s; it returns a list of %s.', $section, get_debug_type($refusal), ConfigSectionRefusal::class));
@@ -1459,9 +1476,11 @@ class ConfigOverrideStore
             if (! $this->declaresPointer($schema, $refusal->pointer)) {
                 throw new LogicException(sprintf('[%s]::checkOverride() refused [%s], a pointer the section does not declare.', $section, $refusal->pointer));
             }
+
+            $checked[] = $refusal;
         }
 
-        throw ConfigOverrideRefusal::declared(array_values($refusals));
+        return $checked;
     }
 
     /**

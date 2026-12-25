@@ -421,6 +421,15 @@ class RouteRequirementTest extends TestCase
         $this->get('/reports/1')->assertOk()->assertSee('Q3');
     }
 
+    public function test_a_middleware_string_with_a_blank_agreement_and_an_unknown_scope_is_refused_for_its_scope(): void
+    {
+        $route = Route::get('/twice-wrong', fn () => 'x')->name('reports.twice-wrong')->middleware('agreement: ,,bogus');
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Requires [ ] declares scope [bogus]; it must be one of party, organisation, subject, occurrence.');
+        RequireAgreement::declaredOn($route);
+    }
+
     public function test_the_helper_spells_the_middleware(): void
     {
         $this->assertSame('agreement:terms', RequireAgreement::using('terms'));

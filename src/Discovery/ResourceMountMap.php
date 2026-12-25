@@ -66,7 +66,7 @@ class ResourceMountMap
 
         $hasParentMount = [];
 
-        foreach ($this->router->getRoutes() as $route) {
+        foreach ($this->router->getRoutes()->getRoutes() as $route) {
             $resource = $this->meta->resourceKey($route);
 
             if ($resource !== null && $this->isFlatCrudRoute($route, $resource)) {
@@ -74,7 +74,7 @@ class ResourceMountMap
             }
         }
 
-        foreach ($this->router->getRoutes() as $route) {
+        foreach ($this->router->getRoutes()->getRoutes() as $route) {
             $resource = $this->meta->resourceKey($route);
 
             if ($resource === null) {
@@ -115,7 +115,7 @@ class ResourceMountMap
                     resource: $resource,
                     root: $root,
                     nameStem: $this->nameStem($resource, $routes),
-                    routes: array_values($routes),
+                    routes: $routes,
                     middleware: $this->commonMiddleware($routes),
                     side: $this->commonSide($routes),
                 );
@@ -127,7 +127,7 @@ class ResourceMountMap
 
     public function hasFlatMount(string $resourceKey): bool
     {
-        foreach ($this->router->getRoutes() as $route) {
+        foreach ($this->router->getRoutes()->getRoutes() as $route) {
             if ($this->isFlatCrudRoute($route, $resourceKey)) {
                 return true;
             }

@@ -17,7 +17,11 @@ class ParticlePersistedEventResolver
         $this->backings = $backings ?? new BackingResolver;
     }
 
-    /** A model class only has a catalogable persisted event when its resource is writable and model-backed. */
+    /**
+     * A model class only has a catalogable persisted event when its resource is writable and model-backed.
+     *
+     * @return class-string|null
+     */
     public function writableModelFor(ParticleResource $resource): ?string
     {
         if (! $this->backings->hasCapability($resource->backing, WritesRecords::class)) {

@@ -3,7 +3,6 @@
 namespace Splicewire\Beam\Doctor\Support;
 
 use DOMDocument;
-use DOMElement;
 use Throwable;
 
 /**
@@ -83,7 +82,7 @@ final class BrowserSuiteInventory
     {
         $matches = @glob($this->path(self::MOUNT_GLOB), GLOB_ONLYDIR);
 
-        return $matches === false ? [] : array_values($matches);
+        return $matches === false ? [] : $matches;
     }
 
     /**
@@ -193,9 +192,6 @@ final class BrowserSuiteInventory
 
             $entries = [];
             foreach ($dom->getElementsByTagName('testsuite') as $suite) {
-                if (! $suite instanceof DOMElement) {
-                    continue;
-                }
                 foreach ($suite->getElementsByTagName('directory') as $directory) {
                     $text = trim($directory->textContent);
                     if ($text !== '') {

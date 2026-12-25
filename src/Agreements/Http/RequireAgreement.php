@@ -68,7 +68,7 @@ final class RequireAgreement
             }
             $subject = $subject === '' ? null : $subject;
             $scope = $scope !== '' ? $scope : ($subject !== null ? 'subject' : 'party');
-            $declared[] = ['requires' => new Requires($agreement, scope: $scope), 'subject' => $subject];
+            $declared[] = ['requires' => new Requires($agreement, scope: Requires::scope($scope, $agreement)), 'subject' => $subject];
         }
 
         return $declared;

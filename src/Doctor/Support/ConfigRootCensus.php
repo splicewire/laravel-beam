@@ -355,19 +355,37 @@ class ConfigRootCensus
             ];
         }
 
-        $root = InstalledVersions::getRootPackage();
-        $rootPath = isset($root['install_path']) && is_string($root['install_path']) ? realpath($root['install_path']) : false;
+        $root = self::rootEntry(InstalledVersions::getRootPackage());
 
-        if ($rootPath !== false && is_dir($rootPath)) {
-            $entries[] = [
-                'name' => is_string($root['name'] ?? null) ? $root['name'] : 'host',
-                'path' => $rootPath,
-                'requires' => [],
-                'isRoot' => true,
-            ];
+        if ($root !== null) {
+            $entries[] = $root;
         }
 
         return $entries;
+    }
+
+    /**
+     * The census entry of the root package, read from what the host's Composer runtime reports, or null when that
+     * names no directory. The array's shape is the host Composer runtime's: beam declares no minimum Composer runtime
+     * API, so every key is checked here and none is taken from Composer's own docblock.
+     *
+     * @param  array<array-key, mixed>  $root
+     * @return array{name: string, path: string, requires: list<string>, isRoot: bool}|null
+     */
+    private static function rootEntry(array $root): ?array
+    {
+        $rootPath = isset($root['install_path']) && is_string($root['install_path']) ? realpath($root['install_path']) : false;
+
+        if ($rootPath === false || ! is_dir($rootPath)) {
+            return null;
+        }
+
+        return [
+            'name' => is_string($root['name'] ?? null) ? $root['name'] : 'host',
+            'path' => $rootPath,
+            'requires' => [],
+            'isRoot' => true,
+        ];
     }
 
     /** The running app's base path, preferred among the registered vendor dirs; null outside an application. */

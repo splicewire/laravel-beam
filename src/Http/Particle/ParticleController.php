@@ -552,7 +552,7 @@ class ParticleController extends Controller
      */
     protected function resolveVia(string|Closure $via): string|Closure
     {
-        if (! class_exists($via)) {
+        if ($via instanceof Closure || ! class_exists($via)) {
             return $via;
         }
 

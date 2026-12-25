@@ -62,17 +62,44 @@ final class Requires
             throw new InvalidArgumentException(sprintf('Requires resolver [%s] must implement %s.', $resolver, AgreementKeyResolver::class));
         }
 
+        self::scope($scope, $this->label());
+        self::on($on, $this->label());
+    }
+
+    /**
+     * The scope a declaration spells, checked: one of {@see SCOPES}, or the declaration is refused. The constructor
+     * holds its scope to this, and so does a reader of a spelled declaration (a route's middleware string) before it
+     * builds the Requires.
+     *
+     * @param  string  $label  what the refusal names: the Agreement key or the resolver ({@see label()})
+     * @return 'party'|'organisation'|'subject'|'occurrence'
+     */
+    public static function scope(string $scope, string $label): string
+    {
         if (! in_array($scope, self::SCOPES, true)) {
             throw new InvalidArgumentException(sprintf(
-                'Requires [%s] declares scope [%s]; it must be one of %s.', $this->label(), $scope, implode(', ', self::SCOPES),
+                'Requires [%s] declares scope [%s]; it must be one of %s.', $label, $scope, implode(', ', self::SCOPES),
             ));
         }
 
+        return $scope;
+    }
+
+    /**
+     * The verbs a declaration spells, checked: one of {@see ON}, or the declaration is refused.
+     *
+     * @param  string  $label  what the refusal names: the Agreement key or the resolver ({@see label()})
+     * @return 'read'|'write'|'both'|'create'
+     */
+    public static function on(string $on, string $label): string
+    {
         if (! in_array($on, self::ON, true)) {
             throw new InvalidArgumentException(sprintf(
-                'Requires [%s] declares on [%s]; it must be one of %s.', $this->label(), $on, implode(', ', self::ON),
+                'Requires [%s] declares on [%s]; it must be one of %s.', $label, $on, implode(', ', self::ON),
             ));
         }
+
+        return $on;
     }
 
     /** Resolve the concrete key for this attempted behavior. */

@@ -180,7 +180,7 @@ final class BrowserCoverageReader
 
         $skipped = array_values(array_filter($own, static fn (array $tc): bool => $tc['status'] === 'skipped'));
         if (count($skipped) === count($own)) {
-            $reason = $skipped[0]['reason'] ?? '';
+            $reason = $skipped[0]['reason'];
 
             return [
                 'package' => $name,
@@ -228,10 +228,6 @@ final class BrowserCoverageReader
 
             $out = [];
             foreach ($dom->getElementsByTagName('testcase') as $case) {
-                if (! $case instanceof DOMElement) {
-                    continue;
-                }
-
                 [$status, $reason] = $this->statusOf($case);
                 $out[] = [
                     'file' => (string) $case->getAttribute('file'),

@@ -838,7 +838,7 @@ class ParticleMounter
 
         $replacement = new RouteCollection;
 
-        foreach ($router->getRoutes() as $route) {
+        foreach ($router->getRoutes()->getRoutes() as $route) {
             if (isset($remove[spl_object_id($route)])) {
                 continue;
             }

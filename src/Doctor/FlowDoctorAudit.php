@@ -2,6 +2,7 @@
 
 namespace Splicewire\Beam\Doctor;
 
+use Closure;
 use Composer\InstalledVersions;
 use Illuminate\Contracts\Foundation\Application;
 use Rushing\Doctor\DoctorAudit;
@@ -422,14 +423,28 @@ class FlowDoctorAudit implements DoctorAudit
             return [];
         }
 
-        if (! is_object($router) || ! method_exists($router, 'has')) {
+        $missing = $this->routeIsMissing($router);
+
+        if ($missing === null) {
             return [];
         }
 
-        return array_values(array_filter(
-            $declaration->routes,
-            static fn (string $name): bool => ! $router->has($name),
-        ));
+        return array_values(array_filter($declaration->routes, $missing));
+    }
+
+    /**
+     * The "this route name is not registered" test over whatever the container binds as `router`, or null when
+     * the binding cannot answer `has()`: a host may bind anything there, so the binding is checked here.
+     *
+     * @return (Closure(string): bool)|null
+     */
+    private function routeIsMissing(mixed $router): ?Closure
+    {
+        if (! is_object($router) || ! method_exists($router, 'has')) {
+            return null;
+        }
+
+        return static fn (string $name): bool => ! $router->has($name);
     }
 
     /**
@@ -524,7 +539,7 @@ class FlowDoctorAudit implements DoctorAudit
 
             $root = $attributes[0]->newInstance()->root;
 
-            return is_string($root) ? $root : '';
+            return $root;
         } catch (Throwable) {
             return '';
         }

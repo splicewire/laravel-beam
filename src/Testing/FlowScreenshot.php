@@ -2,6 +2,8 @@
 
 namespace Splicewire\Beam\Testing;
 
+use InvalidArgumentException;
+
 /**
  * The screenshot handle a {@see flow()} call returns: the committed-baseline basename for this flow, role
  * and width (browser-journeys 10). A shipped browser test passes the page to `->capture($page)`, which takes
@@ -68,9 +70,27 @@ final readonly class FlowScreenshot
      */
     public function capture(object $page): object
     {
-        $page->screenshot(filename: $this->name());
+        $screenshot = [$page, 'screenshot'];
+
+        if (! is_callable($screenshot)) {
+            throw new InvalidArgumentException(sprintf(
+                'FlowScreenshot::capture() takes a page that answers screenshot(filename:), by a method or by __call; %s does not.',
+                $page::class,
+            ));
+        }
+
+        $this->take($screenshot);
 
         if ($this->entry !== null) {
+            $url = [$page, 'url'];
+
+            if (! is_callable($url)) {
+                throw new InvalidArgumentException(sprintf(
+                    'FlowScreenshot::capture() takes a page that answers url(), by a method or by __call; %s does not.',
+                    $page::class,
+                ));
+            }
+
             FlowRun::appendRow(new FlowResultData(
                 flow: $this->entry->flow,
                 role: $this->entry->role,
@@ -79,12 +99,23 @@ final readonly class FlowScreenshot
                 test: $this->entry->test,
                 outcome: FlowOutcome::Captured,
                 reason: null,
-                url: (string) $page->url(),
+                url: (string) $url(),
                 capture: $this->name(),
             ));
         }
 
         return $page;
+    }
+
+    /**
+     * Take the screenshot under this flow's name. The callable's type is the signature of pest-plugin-browser's
+     * `screenshot()`, trusted and not checked: `is_callable` proves the page can be called, not its parameters.
+     *
+     * @param  callable(bool $fullPage=, ?string $filename=): mixed  $screenshot
+     */
+    private function take(callable $screenshot): void
+    {
+        $screenshot(filename: $this->name());
     }
 
     public function __toString(): string

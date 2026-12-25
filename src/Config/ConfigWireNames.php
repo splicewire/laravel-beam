@@ -44,7 +44,7 @@ class ConfigWireNames
             }
 
             $spatie = $dataClass?->properties[$property->getName()] ?? null;
-            $map[$spatie?->outputMappedName ?? $property->getName()] = [$property, $spatie];
+            $map[$spatie->outputMappedName ?? $property->getName()] = [$property, $spatie];
         }
 
         return $map;
