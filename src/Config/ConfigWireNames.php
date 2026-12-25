@@ -31,7 +31,7 @@ class ConfigWireNames
      * Wire name => the property it names and that property's Spatie declaration (null when Spatie cannot be asked).
      *
      * @param  class-string  $class
-     * @return array<string, array{0: ReflectionProperty, 1: ?DataProperty}>
+     * @return array<int|string, array{0: ReflectionProperty, 1: ?DataProperty}>
      */
     public static function map(string $class): array
     {
