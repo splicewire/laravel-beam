@@ -16,6 +16,7 @@ class BeamClientSurgeonConfig extends Data
 {
     /**
      * @param  list<string>  $sdk_package_mounts
+     *
      * @phpstan-param  array<string, string>  $spec_exclusions
      */
     public function __construct(
